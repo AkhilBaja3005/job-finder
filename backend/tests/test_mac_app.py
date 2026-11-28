@@ -1418,3 +1418,23 @@ def test_ux_enhancements_api_and_boards_progress(tmp_path, monkeypatch):
     monkeypatch.setattr(gc, "generate_content_with_fallback", lambda prompt: "Hi Acme team, following up on my AI Intern application.")
     fu_llm = api.draft_followup(url="https://example.com/1")
     assert fu_llm["ok"] is True and fu_llm["body"] == "Hi Acme team, following up on my AI Intern application."
+
+
+def test_save_search_and_prefs_persist_search_json(tmp_path, monkeypatch):
+    import scan_panel
+    monkeypatch.setattr(scan_panel, "workspace_dir", lambda: tmp_path)
+    monkeypatch.setattr(scan_panel, "session_status", lambda ws, fresh=False: {"signed_in": True, "email": "ada@example.com"})
+    monkeypatch.setenv("JOB_FINDER_ROOT", str(tmp_path))
+
+    api = scan_panel.Api(["job-finder"])
+    assert api.save_search({"topics": [], "level": "experienced", "location": "London"})["ok"] is False
+
+    created = api.save_search({"topics": ["AI Engineer"], "level": "experienced", "location": "London", "timeframe": "48h"})
+    assert created["ok"] is True and created["search"]
+    prefs = scan_panel.read_preferences(tmp_path)
+    assert prefs["topics"] == ["AI Engineer"] and prefs["level"] == "experienced" and prefs["timeframe"] == "48h"
+
+    api.save_prefs({"search": created["search"], "topics": ["AI Engineer", "ML Engineer"], "level": "graduate", "location": "Manchester"})
+    listed = api.list_searches()["searches"]
+    match = next(x for x in listed if x["name"] == created["search"])
+    assert match["topic"] == "AI Engineer, ML Engineer" and match["level"] == "graduate" and match["location"] == "Manchester"

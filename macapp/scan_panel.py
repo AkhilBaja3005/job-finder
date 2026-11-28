@@ -204,6 +204,8 @@ def read_preferences(ws: Path) -> Dict[str, Any]:
         "profile_exists": bool(data),
         "profile_path": str(path),
         "candidate_name": candidate.get("name") or "",
+        "topics": _split(prefs.get("target_topics")),
+        "level": str(prefs.get("level") or "all"),
         "roles": _split(prefs.get("target_roles")),
         "location": locations[0] if locations else "",
         "timeframe": str(prefs.get("timeframe") or "24h"),
@@ -221,6 +223,11 @@ def write_preferences(ws: Path, form: Dict[str, Any]) -> None:
     except (OSError, ValueError):
         data = {}
     prefs = data.setdefault("search_preferences", {})
+    topics = _split(form.get("topics"))
+    if "topics" in form:
+        prefs["target_topics"] = topics
+    if form.get("level"):
+        prefs["level"] = str(form["level"])
     roles = _split(form.get("roles"))
     if roles:
         prefs["target_roles"] = roles
@@ -1433,8 +1440,45 @@ class Api:
         return check_for_update(_app_version())
 
     def save_prefs(self, form: Dict[str, Any]) -> Dict[str, Any]:
-        write_preferences(workspace_dir(), form)
+        ws = workspace_dir()
+        form = dict(form or {})
+        write_preferences(ws, form)
+        name = str(form.get("search") or "").strip()
+        if name:
+            self._update_search_meta(ws, name, form, create=False)
         return {"ok": True}
+
+    def save_search(self, form: Dict[str, Any]) -> Dict[str, Any]:
+        """Saves topics, level, and location to the active search's search.json (or creates one if new)."""
+        ws = workspace_dir()
+        form = dict(form or {})
+        write_preferences(ws, form)
+        name = str(form.get("search") or form.get("into") or "").strip()
+        saved_name = self._update_search_meta(ws, name, form, create=True)
+        if not saved_name:
+            return {"ok": False, "error": "Add a topic or role first."}
+        return {"ok": True, "search": saved_name}
+
+    def _update_search_meta(self, ws: Path, name: str, form: Dict[str, Any], create: bool) -> str:
+        topics = _split(form.get("topics")) or _split(form.get("roles"))
+        level = str(form.get("level") or "all").strip() or "all"
+        location = str(form.get("location") or "").strip()
+        with self._ws_env(ws):
+            from services import searches
+            if name:
+                s = searches.resolve_current(name)
+            elif create and topics:
+                new_name = searches.slug(f"{topics[0]}-{level}", 60)
+                s, _ = searches.get_or_create(new_name, topics=topics, level=level, location=location)
+            else:
+                return ""
+            if s.is_main:
+                return ""
+            updates: Dict[str, Any] = {"level": level, "location": location}
+            if topics:
+                updates["topics"] = topics
+            searches.save_meta(s, **updates)
+            return s.name
 
     def start_scan(self, form: Dict[str, Any]) -> Dict[str, Any]:
         ws = workspace_dir()

@@ -7,6 +7,8 @@ Every method returns JSON. On failure: `{"ok": false, "error": "plain-language m
 
 ## Search
 - `list_searches()` -> `{"ok": true, "current": "ai-intern", "searches": [{"name": "ai-intern", "topic": "applied AI", "level": "intern", "location": "London", "jobs": 41, "updated": "2026-11-27"}]}`
+- `save_prefs(form)` -> `{"ok": true}` (writes `target_topics`, `level`, `target_roles`, `target_locations`, `timeframe`, `min_ats_score_threshold`, `required_title_keywords`, `skip_portals` to `candidate_profile.json`, and updates `search.json` if `form.search` is set).
+- `save_search(form)` -> `{"ok": true, "search": "ai-intern"}` (updates `search.json` for `form.search`, or creates a new search folder when `form.search` is empty and `topics` is provided).
 - `start_scan(options)` (existing) options gain: `topic`, `level` (`intern|graduate|experienced|all`), `search` (saved name), `into`. Never sends `--auto-apply`. `mode: "practice"` runs `scan --dry-run` and the log ends with the funnel (found per source, removed per stage, dropped titles).
 
 ## Review
