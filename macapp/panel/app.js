@@ -900,8 +900,8 @@
       '<section class="card card-pad form">' +
         preflightHtml +
         '<div class="cap-bar"><span class="label">Daily cap</span><div class="progress"><i style="width:' + pct + '%"></i></div>' +
-          '<span class="num" style="font-size:12px;color:var(--text-2);display:inline-flex;align-items:center;gap:6px">' + cap.used + " / " +
-          '<input class="input num inline-num" id="ap-cap" type="number" min="1" max="200" value="' + esc(cap.limit) + '" aria-label="Daily cap limit" style="height:24px"> used today</span></div>' +
+          '<span class="cap-used"><strong>' + cap.used + "</strong> of " + cap.limit + " used today</span>" +
+          '<label class="cap-limit">Limit <input class="input num inline-num" id="ap-cap" type="number" min="1" max="200" value="' + esc(cap.limit) + '" aria-label="Daily cap limit"></label></div>' +
         '<div class="cols" style="align-items:center">' +
           '<div class="field"><span class="label">Mode</span><div class="seg real" role="group" aria-label="Apply mode">' +
             '<button type="button" data-apply-mode="preview" aria-pressed="' + (ap.mode === "preview") + '">Preview (stop before Submit)</button>' +
