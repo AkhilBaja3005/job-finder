@@ -799,16 +799,16 @@
         "</div></section>" +
         '<section class="card doc-viewer">' +
           '<div class="doc-head"><div class="dh-info"><div class="dh-title">' + esc(sel.role) + " @ " + esc(sel.company) + '</div><div class="dh-sub">Pack #' + esc(sel.id) + " · " + (isUnprepared ? "Not prepared yet" : isSigned ? "Signed off for Apply" : "Waiting for your sign-off") + "</div></div>" +
-          (isUnprepared ? "" : '<div class="dh-acts">' +
+          (isUnprepared ? "" : '<div class="dh-acts"><div class="dh-open">' +
             '<button class="btn" data-open-pack="' + esc(sel.id) + ':cv">' + icon("external") + "CV</button>" +
             (doc && doc.cover_letter ? '<button class="btn" data-open-pack="' + esc(sel.id) + ':cover">' + icon("external") + "Cover</button>" : "") +
             '<button class="btn" data-open-pack="' + esc(sel.id) + ':jd">' + icon("external") + "JD</button>" +
-            '<button class="btn" data-open-pack="' + esc(sel.id) + ':review">' + icon("external") + "REVIEW</button>" +
+            '<button class="btn" data-open-pack="' + esc(sel.id) + ':review">' + icon("external") + "REVIEW</button></div><div class=\"dh-do\">" +
             '<button class="btn" data-act="redo-pack" data-id="' + esc(sel.id) + '" title="Rebuild from the AI\'s saved answer (same result, picks up profile changes)">Regenerate</button>' +
             '<button class="btn" data-act="new-draft" data-id="' + esc(sel.id) + '" title="Ask the AI again for a different draft">New draft</button>' +
             '<button class="btn" data-act="revoke-pack" data-id="' + esc(sel.id) + '">Revoke</button>' +
             '<button class="btn ' + (isSigned ? "" : "primary") + '" data-act="signoff-pack" data-id="' + esc(sel.id) + '"' + (isSigned || signoffBlocked ? " disabled" : "") + ' title="' + esc((doc && doc.signoff_blocked_reason) || "") + '">' + icon("check") + (isSigned ? "Signed off" : "Docs OK") + "</button>" +
-          "</div>") + "</div>" +
+          "</div></div>") + "</div>" +
           (isUnprepared ? "" : '<div class="doc-tabs" role="tablist">' +
             tabs.map(([k, lbl]) => '<button role="tab" data-doc-tab="' + k + '" aria-selected="' + (d.tab === k) + '">' + lbl + "</button>").join("") +
           "</div>") +
@@ -1730,5 +1730,38 @@
     go,
     checkUpdate: () => { go("settings"); const b = document.querySelector('[data-act="check-update"]'); if (b) b.click(); },
   };
+  /* ── Zoom: Ctrl or Cmd with + - 0, or Ctrl/Cmd with the mouse wheel. Remembered between runs. ── */
+  const ZOOM_STEPS = [0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+  let zoomLevel = 1;
+  function applyZoom(z, announce) {
+    zoomLevel = z;
+    const root = document.documentElement;
+    root.style.zoom = z === 1 ? "" : String(z);
+    root.style.setProperty("--app-h", Math.round(window.innerHeight / z) + "px");   // full-height areas follow the zoom
+    try { localStorage.setItem("jf.zoom", String(z)); } catch (e) { /* storage may be unavailable: zoom still works for this run */ }
+    if (announce) toast("Zoom " + Math.round(z * 100) + "%");
+  }
+  function stepZoom(dir) {
+    const i = ZOOM_STEPS.reduce((best, v, k) => (Math.abs(v - zoomLevel) < Math.abs(ZOOM_STEPS[best] - zoomLevel) ? k : best), 0);
+    applyZoom(ZOOM_STEPS[Math.min(ZOOM_STEPS.length - 1, Math.max(0, i + dir))], true);
+  }
+  function initZoom() {
+    let saved = 1;
+    try { saved = parseFloat(localStorage.getItem("jf.zoom") || "1"); } catch (e) { saved = 1; }
+    applyZoom(ZOOM_STEPS.includes(saved) ? saved : 1, false);
+    window.addEventListener("resize", () => applyZoom(zoomLevel, false));
+    document.addEventListener("keydown", (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      if (e.key === "+" || e.key === "=" || e.code === "NumpadAdd") { e.preventDefault(); stepZoom(1); }
+      else if (e.key === "-" || e.key === "_" || e.code === "NumpadSubtract") { e.preventDefault(); stepZoom(-1); }
+      else if (e.key === "0" || e.code === "Numpad0") { e.preventDefault(); applyZoom(1, true); }
+    }, true);
+    document.addEventListener("wheel", (e) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      stepZoom(e.deltaY < 0 ? 1 : -1);
+    }, { passive: false });
+  }
+  initZoom();
   init();
 })();
