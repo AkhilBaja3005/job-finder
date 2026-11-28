@@ -10,7 +10,7 @@
 <body>
 <div class="app">
   <aside class="sidebar" aria-label="Main" data-drag>
-    <div class="brand" data-drag><span id="brand-logo"></span><b>Job Finder</b></div>
+    <div class="brand" data-drag><span id="brand-logo"></span><b>Job Finder</b><button class="side-toggle" id="side-toggle" type="button" title="Hide or show sidebar (Ctrl/Cmd+B)" aria-label="Toggle sidebar"><svg width="16" height="14" viewBox="0 0 16 14" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1" y="1" width="14" height="12" rx="2.5"/><path d="M6 1v12"/></svg></button></div>
     <nav class="nav" id="nav" aria-label="Sections"></nav>
     <div class="spacer"></div>
     <button class="update-chip" id="update-chip" hidden></button>
@@ -22,7 +22,6 @@
     <div id="view" style="display:flex;flex-direction:column;min-height:0;flex:1"></div>
   </main>
 </div>
-<button class="side-toggle" id="side-toggle" type="button" title="Hide or show sidebar (Ctrl/Cmd+B)" aria-label="Toggle sidebar"><svg width="16" height="14" viewBox="0 0 16 14" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1" y="1" width="14" height="12" rx="2.5"/><path d="M6 1v12"/></svg></button>
 <div id="gate" class="gate"></div>
 <div id="overlay"></div>
 <div class="toasts" id="toasts" aria-live="polite"></div>
