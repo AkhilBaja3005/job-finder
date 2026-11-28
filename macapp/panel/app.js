@@ -70,19 +70,19 @@
     $("#toasts").appendChild(el);
     setTimeout(() => el.remove(), kind === "bad" ? 6500 : 3200);
   }
-  function dialog({ title, body, confirm, danger, icon: ic, collect }) {
+  function dialog({ title, body, confirm, danger, icon: ic, collect, infoOnly }) {
     return new Promise((resolve) => {
       const wrap = document.createElement("div");
       wrap.className = "scrim";
       wrap.innerHTML = '<div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dlg-t">' +
         (ic ? '<div class="ic">' + icon(ic) + "</div>" : "") + '<h2 id="dlg-t">' + esc(title) + "</h2>" + body +
-        '<div class="btns"><button class="btn" data-r="0">Cancel</button><button class="btn ' + (danger ? "danger" : "primary") + '" data-r="1">' + esc(confirm) + "</button></div></div>";
+        '<div class="btns">' + (infoOnly ? "" : '<button class="btn" data-r="0">Cancel</button>') + '<button class="btn ' + (danger ? "danger" : "primary") + '" data-r="1">' + esc(confirm) + "</button></div></div>";
       const done = (v) => { if (v && collect) v = collect(wrap); document.removeEventListener("keydown", onKey, true); wrap.remove(); resolve(v); };
       const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); done(false); } };
       wrap.addEventListener("click", (e) => { const r = e.target.closest("[data-r]"); if (r) done(r.dataset.r === "1"); else if (e.target === wrap) done(false); });
       document.addEventListener("keydown", onKey, true);
       $("#overlay").appendChild(wrap);
-      $('[data-r="0"]', wrap).focus();
+      ($('[data-r="0"]', wrap) || $('[data-r="1"]', wrap)).focus();
     });
   }
   function tagsInput(id, values, placeholder) {
@@ -1272,7 +1272,7 @@
         const g = row.grounding, qs = row.questions || [];
         await dialog({
           title: "Grounding audit — " + row.company,
-          confirm: "Close",
+          confirm: "Close", infoOnly: true,
           body: "<p>" + esc(row.title) + "</p><ul>" +
             "<li>Answered from profile: <span>" + (g.answered_from_profile || 0) + "</span></li>" +
             "<li>Verified: <span>" + (g.verified ? "Yes" : "No") + "</span></li>" +
