@@ -122,4 +122,4 @@ def test_daily_cap_counts_only_todays_submissions(tmp_path, monkeypatch):
     monkeypatch.setenv("MAX_APPLICATIONS_PER_DAY", "0")
     assert outcomes.daily_cap() == 0
     monkeypatch.delenv("MAX_APPLICATIONS_PER_DAY")
-    assert outcomes.daily_cap() == 25
+    assert outcomes.daily_cap() == 20
