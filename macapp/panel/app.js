@@ -838,7 +838,7 @@
     const r = await call("list_ready");
     if (r && r.ok) {
       S.apply.jobs = r.jobs || [];
-      S.apply.cap = r.cap || { used: 0, limit: 20 };
+      S.apply.cap = r.cap || { used: 0, limit: 0 };
     } else {
       S.apply.jobs = [];
     }
@@ -869,7 +869,7 @@
   function renderApply() {
     const ap = S.apply;
     const jobs = ap.jobs;
-    const cap = ap.cap || { used: 0, limit: 20 };
+    const cap = ap.cap || { used: 0, limit: 0 };
     const pct = cap.limit ? Math.min(100, Math.round((cap.used / cap.limit) * 100)) : 0;
 
     let queueHtml = "";
@@ -894,14 +894,14 @@
       '<span class="score-pill">Daily cap: <strong>' + cap.used + "/" + cap.limit + "</strong></span>" +
       "</div>";
 
-    $("#view").innerHTML = head("Apply", (jobs ? plural(jobs.length, "signed-off job") : "Loading…") + " · Daily cap " + cap.used + "/" + cap.limit, '<span id="run-btn">' + applyButton() + "</span>") +
+    $("#view").innerHTML = head("Apply", (jobs ? plural(jobs.length, "signed-off job") : "Loading…") + (cap.limit ? " · Daily cap " + cap.used + "/" + cap.limit : " · " + cap.used + " applied today"), '<span id="run-btn">' + applyButton() + "</span>") +
       nextBannerHtml() +
       '<div class="scroll"><div class="stack">' +
       '<section class="card card-pad form">' +
         preflightHtml +
         '<div class="cap-bar"><span class="label">Daily cap</span><div class="progress"><i style="width:' + pct + '%"></i></div>' +
-          '<span class="cap-used"><strong>' + cap.used + "</strong> of " + cap.limit + " used today</span>" +
-          '<label class="cap-limit">Limit <input class="input num inline-num" id="ap-cap" type="number" min="1" max="200" value="' + esc(cap.limit) + '" aria-label="Daily cap limit"></label></div>' +
+          '<span class="cap-used"><strong>' + cap.used + "</strong>" + (cap.limit ? " of " + cap.limit : "") + " applied today" + (cap.limit ? "" : " · no limit") + "</span>" +
+          '<label class="cap-limit">Limit <input class="input num inline-num" id="ap-cap" type="number" min="0" max="200" placeholder="None" value="' + (cap.limit ? esc(cap.limit) : "") + '" aria-label="Daily cap limit (blank = no limit)"></label></div>' +
         '<div class="cols" style="align-items:center">' +
           '<div class="field"><span class="label">Mode</span><div class="seg real" role="group" aria-label="Apply mode">' +
             '<button type="button" data-apply-mode="preview" aria-pressed="' + (ap.mode === "preview") + '">Preview (stop before Submit)</button>' +
@@ -940,7 +940,7 @@
         title: "Submit " + plural(count, "application") + "?", icon: "alert", danger: true, confirm: "Submit now",
         body: "<p>The agent will fill in and submit applications using your signed-off CV and cover letter. This cannot be undone.</p><ul>" +
           "<li>Queued: <span>" + plural(count, "signed-off job") + "</span></li>" +
-          "<li>Daily cap: <span>" + ap.cap.used + " of " + ap.cap.limit + " used today</span></li></ul>",
+          "<li>Daily cap: <span>" + (ap.cap.limit ? ap.cap.used + " of " + ap.cap.limit + " used today" : ap.cap.used + " today, no limit") + "</span></li></ul>",
       });
       if (!ok) return;
     }
@@ -1183,7 +1183,7 @@
     else if (t.id === "f-score-all") { S.form.score_all = t.checked; }
     else if (t.id === "ap-headless") { S.apply.headless = t.checked; }
     else if (t.id === "ap-cap") {
-      const val = Math.max(1, Math.min(200, Number(t.value) || 20));
+      const val = Math.max(0, Math.min(200, Number(t.value) || 0));
       S.apply.cap.limit = val;
       call("save_app_prefs", { daily_cap: val }).then(() => loadApply());
     }

@@ -2248,9 +2248,10 @@ class Api:
             )
             try:
                 pref_cap = load_app_config().get("daily_cap")
-                cap_limit = int(pref_cap or os.environ.get("JOB_FINDER_DAILY_CAP") or 20)
+                raw_cap = pref_cap if pref_cap not in (None, "") else (os.environ.get("JOB_FINDER_DAILY_CAP") or 0)
+                cap_limit = max(0, int(raw_cap))  # 0 = no limit
             except (TypeError, ValueError):
-                cap_limit = 20
+                cap_limit = 0
             return {"ok": True, "jobs": ready, "cap": {"used": used, "limit": cap_limit}}
 
     def start_apply(self, options: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
