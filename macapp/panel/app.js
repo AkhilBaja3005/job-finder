@@ -165,7 +165,7 @@
     $("#brand-logo").innerHTML = icon("logo");
     $("#nav").innerHTML = NAV.map(([id, label, ic]) => {
       const n = navCount(id);
-      return '<button data-nav="' + id + '"' + (S.view === id ? ' aria-current="page"' : "") + ">" +
+      return '<button data-nav="' + id + '" title="' + esc(label) + '"' + (S.view === id ? ' aria-current="page"' : "") + ">" +
         icon(ic) + "<span>" + label + "</span>" +
         (n > 0 ? '<span class="count num">' + n + "</span>" : "") + "</button>";
     }).join("");
