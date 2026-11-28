@@ -118,8 +118,8 @@ textarea.input { height: auto; padding: 7px 9px; resize: vertical; min-height: 6
 .seg button { height: 24px; padding: 0 12px; border: 0; border-radius: 6px; background: none; color: var(--text-2); cursor: pointer; }
 .seg button[aria-pressed="true"] { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: var(--shadow-1); }
 .seg.real button[aria-pressed="true"].is-real { background: var(--bad-solid); color: #fff; }
-.field > .seg { display: flex; }
-.field > .seg button { flex: 1 1 0; height: 28px; }
+.field > .seg, .dialog .seg { display: flex; }
+.field > .seg button, .dialog .seg button { flex: 1 1 0; height: 28px; }
 .switch { position: relative; width: 34px; height: 20px; flex: none; }
 .switch input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
 .switch i { position: absolute; inset: 0; border-radius: 10px; background: var(--line-strong); transition: background .15s; pointer-events: none; }
