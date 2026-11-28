@@ -309,8 +309,9 @@
     const savedChips = S.searches.length
       ? '<div class="field"><span class="label">Saved searches</span><div class="saved-searches">' +
         S.searches.map((s) => '<button type="button" class="chip' + (f.search === s.name ? " active" : "") + '" data-search="' + esc(s.name) + '">' + esc(s.name) + " (" + s.jobs + ")</button>").join("") +
-        '<button type="button" class="chip' + (!f.search ? " active" : "") + '" data-search="">+ New search</button></div></div>'
-      : "";
+        '<button type="button" class="chip' + (!f.search ? " active" : "") + '" data-search="">+ New search</button>' +
+        '<button type="button" class="btn quiet" data-act="save-search" style="margin-left:auto">Save search</button></div></div>'
+      : '<div class="field" style="display:flex;justify-content:flex-end"><button type="button" class="btn quiet" data-act="save-search">Save search</button></div>';
 
     $("#view").innerHTML = head("Search", "Discover and score jobs into your search workbook." + usageNote(), '<span id="run-btn">' + scanButton() + "</span>") +
       nextBannerHtml() +
@@ -1198,7 +1199,7 @@
     if (d.goto) return go(d.goto);
     if (d.rm) { const [id, idx] = d.rm.split(":"); S.form[id].splice(Number(idx), 1); renderSearch(); saveFormSoon(); return; }
     if (d.time) { S.form.timeframe = d.time; renderSearch(); saveFormSoon(); return; }
-    if (d.level) { S.form.level = d.level; renderSearch(); return; }
+    if (d.level) { S.form.level = d.level; renderSearch(); saveFormSoon(); return; }
     if (d.scanMode) { S.form.mode = d.scanMode; renderSearch(); return; }
     if (d.search !== undefined) {
       if (!d.search) { S.form.search = ""; S.form.topics = []; S.form.topic = ""; }
@@ -1347,6 +1348,16 @@
           await loadDocuments(S.docs.selectedId);
           await refreshNextStep();
         }
+        return;
+      }
+      case "save-search": {
+        const r = await call("save_search", payload());
+        if (r && r.ok) {
+          S.form.search = r.search || S.form.search;
+          await loadSearches();
+          renderSearch();
+          toast("Search saved.");
+        } else toast((r && r.error) || "Could not save search.", "bad");
         return;
       }
       case "dismiss-update": {
@@ -1515,6 +1526,7 @@
   function hydrateForm() {
     const p = S.info.prefs;
     Object.assign(S.form, {
+      topics: p.topics || [], level: ["all", "intern", "graduate", "experienced"].includes(p.level) ? p.level : "all",
       roles: p.roles || [], location: p.location || "",
       timeframe: ["24h", "48h", "1w", "1m"].includes(p.timeframe) ? p.timeframe : "1m",
       min_ats: p.min_ats, title_keywords: p.title_keywords || [], skip_portals: p.skip_portals || [],

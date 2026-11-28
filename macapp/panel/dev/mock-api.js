@@ -335,7 +335,35 @@ Applied AI/ML engineer with 3+ years of experience building production GenAI and
       }
       return { ok: true };
     },
-    save_prefs: async () => ({ ok: true }),
+    save_prefs: async (form) => {
+      if (form && form.search) {
+        const s = searches.find((x) => x.name === form.search);
+        if (s) {
+          const t = (form.topics || []).join(", ");
+          if (t) s.topic = t;
+          if (form.level) s.level = form.level;
+          if (form.location != null) s.location = form.location;
+        }
+      }
+      return { ok: true };
+    },
+    save_search: async (form) => {
+      const f = form || {};
+      const t = (f.topics || []).join(", ");
+      if (!f.search && !t) return { ok: false, error: "Add a topic or role first." };
+      let s = searches.find((x) => x.name === f.search);
+      if (!s) {
+        const slug = (t || "search").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 24) || "search";
+        s = { name: slug + "-" + (f.level || "all"), topic: t, level: f.level || "all", location: f.location || "", jobs: 0, updated: "2026-11-28" };
+        searches.unshift(s);
+      } else {
+        if (t) s.topic = t;
+        if (f.level) s.level = f.level;
+        if (f.location != null) s.location = f.location;
+      }
+      currentSearch = s.name;
+      return { ok: true, search: s.name };
+    },
     save_app_prefs: async (vals) => { if (vals && vals.daily_cap) capLimit = Number(vals.daily_cap) || 20; return { ok: true }; }, set_theme: async () => ({ ok: true }),
     check_update: async () => ({ ok: true, current: "1.9.1", latest: q.has("update") ? "1.10.0" : "1.9.1", newer: q.has("update"), url: "https://github.com" }),
     start_scan: async (options) => {
