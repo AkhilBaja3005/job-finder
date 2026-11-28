@@ -63,3 +63,8 @@ def test_apply_and_docs_panes_are_even():
     assert "min-height: 52px" in CSS
     assert ".docs-layout" in CSS and "align-items: stretch" in CSS
     assert ".dialog .seg" in CSS
+
+
+def test_pack_rows_are_clickable_through_the_delegated_handler():
+    # The rows are divs (they hold a checkbox), so the click handler must match them explicitly.
+    assert '[data-doc-sel]' in APP_JS.split('document.addEventListener("click", async')[1][:200]
