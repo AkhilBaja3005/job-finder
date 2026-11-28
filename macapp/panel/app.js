@@ -1078,8 +1078,7 @@
     const row = (t, d, ctl, id) => '<div class="setting"><div class="info"><div class="t">' + t + '</div><div class="d">' + d + '</div></div><div class="ctl"' + (id ? ' id="' + id + '"' : "") + ">" + ctl + "</div></div>";
     $("#view").innerHTML = head("Settings", "Your folder, AI providers and connections.") + nextBannerHtml() + '<div class="scroll"><div class="stack wide">' +
       '<div class="sect-title">Appearance</div><section class="card">' +
-        row("Theme", "Follow your Mac or Windows setting, or pick one.", '<div class="seg theme-seg" role="group" aria-label="Theme">' + [["system", "System"], ["light", "Light"], ["dark", "Dark"]].map(([k, l]) => '<button type="button" data-theme-set="' + k + '" aria-pressed="' + (themePref() === k) + '">' + l + "</button>").join("") + "</div>") +
-        row("Sidebar", "Hide it with the button at the top, Ctrl/Cmd+B, or drag its edge to resize (double-click resets).", '<button class="btn" data-act="toggle-sidebar">Hide / show</button>') +
+        row("Theme", "System follows your Mac or Windows setting. Sidebar: Ctrl/Cmd+B to hide, drag its edge to resize.", '<div class="seg theme-seg" role="group" aria-label="Theme">' + [["system", "System"], ["light", "Light"], ["dark", "Dark"]].map(([k, l]) => '<button type="button" data-theme-set="' + k + '" aria-pressed="' + (themePref() === k) + '">' + l + "</button>").join("") + "</div>") +
       "</section>" +
       '<div class="sect-title">General</div><section class="card">' +
         row("Job Finder folder", esc(i.workspace), '<button class="btn" data-act="choose-ws">Change…</button><button class="btn" data-open="workspace">' + icon("folder") + "Show</button>") +

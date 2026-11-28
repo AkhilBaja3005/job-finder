@@ -402,7 +402,7 @@ td.num { white-space: nowrap; }
 .latex-preview img { width: 100%; max-width: 760px; border: .5px solid var(--line); border-radius: 6px; background: #fff; }
 
 /* Sidebar: hide/show and drag to resize */
-.app.side-hidden { grid-template-columns: 0 1fr; }
+.app.side-hidden { grid-template-columns: minmax(0, 1fr); }
 .app.side-hidden .sidebar { display: none; }
 .side-resizer { position: absolute; top: 0; bottom: 0; left: calc(var(--sidebar-w) - 3px); width: 6px; cursor: col-resize; z-index: 30; }
 .side-resizer:hover, .side-resizer.dragging { background: var(--accent-soft); }
