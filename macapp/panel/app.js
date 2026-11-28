@@ -222,9 +222,29 @@
     return r;
   }
 
+  function themePref() { const t = localStorage.getItem("jf.theme"); return t === "light" || t === "dark" ? t : "system"; }
   function applyTheme() {
-    const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    const pref = themePref();
+    if (pref === "system") document.documentElement.removeAttribute("data-theme"); else document.documentElement.setAttribute("data-theme", pref);
+    const dark = pref === "dark" || (pref === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
     call("set_theme", dark);
+  }
+  function initSidebar() {
+    const app = $(".app"), res = $("#side-resizer");
+    const setW = (w) => { w = Math.max(168, Math.min(380, Math.round(w))); document.documentElement.style.setProperty("--sidebar-w", w + "px"); return w; };
+    const saved = Number(localStorage.getItem("jf.sidebarW")); if (saved) setW(saved);
+    const hide = (h) => { app.classList.toggle("side-hidden", h); localStorage.setItem("jf.sidebarHidden", h ? "1" : ""); };
+    hide(localStorage.getItem("jf.sidebarHidden") === "1");
+    $("#side-toggle").addEventListener("click", () => hide(!app.classList.contains("side-hidden")));
+    document.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "b") { e.preventDefault(); hide(!app.classList.contains("side-hidden")); } });
+    res.addEventListener("pointerdown", (e) => {
+      e.preventDefault(); res.setPointerCapture(e.pointerId); res.classList.add("dragging");
+      const z = Number(document.documentElement.style.zoom) || 1;
+      const move = (ev) => setW(ev.clientX / z);
+      const up = () => { res.classList.remove("dragging"); res.removeEventListener("pointermove", move); res.removeEventListener("pointerup", up); localStorage.setItem("jf.sidebarW", String(parseInt(getComputedStyle(document.documentElement).getPropertyValue("--sidebar-w"), 10))); };
+      res.addEventListener("pointermove", move); res.addEventListener("pointerup", up);
+    });
+    res.addEventListener("dblclick", () => { setW(224); localStorage.removeItem("jf.sidebarW"); });
   }
 
   function go(view) {
@@ -1056,7 +1076,11 @@
     const i = S.info; if (!i) { $("#view").innerHTML = head("Settings", "") + '<div class="scroll"><div class="skeleton"></div></div>'; return; }
     const br = i.browser, cl = i.cloud || {}, mb = i.mailbox || {}, pp = i.portal_password || {};
     const row = (t, d, ctl, id) => '<div class="setting"><div class="info"><div class="t">' + t + '</div><div class="d">' + d + '</div></div><div class="ctl"' + (id ? ' id="' + id + '"' : "") + ">" + ctl + "</div></div>";
-    $("#view").innerHTML = head("Settings", "Your folder, AI providers and connections.") + nextBannerHtml() + '<div class="scroll"><div class="stack" style="max-width:820px">' +
+    $("#view").innerHTML = head("Settings", "Your folder, AI providers and connections.") + nextBannerHtml() + '<div class="scroll"><div class="stack wide">' +
+      '<div class="sect-title">Appearance</div><section class="card">' +
+        row("Theme", "Follow your Mac or Windows setting, or pick one.", '<div class="seg theme-seg" role="group" aria-label="Theme">' + [["system", "System"], ["light", "Light"], ["dark", "Dark"]].map(([k, l]) => '<button type="button" data-theme-set="' + k + '" aria-pressed="' + (themePref() === k) + '">' + l + "</button>").join("") + "</div>") +
+        row("Sidebar", "Hide it with the button at the top, Ctrl/Cmd+B, or drag its edge to resize (double-click resets).", '<button class="btn" data-act="toggle-sidebar">Hide / show</button>') +
+      "</section>" +
       '<div class="sect-title">General</div><section class="card">' +
         row("Job Finder folder", esc(i.workspace), '<button class="btn" data-act="choose-ws">Change…</button><button class="btn" data-open="workspace">' + icon("folder") + "Show</button>") +
         row("Profile", i.prefs.profile_exists ? esc(i.prefs.candidate_name || "Profile found") : "No profile in this folder yet", i.prefs.profile_exists ? '<button class="btn" data-open="profile">Edit</button><button class="btn" data-act="build-profile">Rebuild from resume…</button><button class="btn" data-act="import-profile">Import…</button>' : '<button class="btn primary" data-act="build-profile">Build from resume…</button><button class="btn" data-act="import-profile">Import profile.json…</button>') +
@@ -1496,6 +1520,7 @@
       case "sync-cloud": { const r = await call("sync_cloud_now"); if (r && r.ok) toast(r.pushed ? "Added " + plural(r.pushed, "application") + " to job-finder.space." : "job-finder.space is up to date."); else toast((r && r.error) || "Sync failed.", "bad"); await refreshInfo(); renderSettings(); return; }
       case "stop": return void call("stop_scan");
       case "goto-settings": return go("settings");
+      case "toggle-sidebar": $("#side-toggle").click(); break;
       case "choose-ws": { const r = await call("choose_workspace"); if (r && r.ok) { S.info = r.state; S.apps.rows = null; hydrateForm(); toast("Folder changed."); go(S.view); } return; }
       case "build-profile": { const r = await call("choose_resume_and_build_profile"); if (r && r.ok) { go("search"); Object.assign(S.run, { kind: "scan", running: true, started: true, offset: 0, lines: [], exit: null }); renderRunStatus(); renderLog(true); watchRun(); } return; }
       case "import-profile": { const r = await call("choose_profile_and_import"); if (r && r.ok) { toast("Profile imported" + (r.name ? " for " + r.name : "") + "."); await refreshInfo(); hydrateForm(); renderView(); } else if (r && r.error) toast(r.error, "bad"); return; }
@@ -1718,7 +1743,7 @@
 
   async function init() {
     renderShell(); go("search");
-    window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme); applyTheme();
+    window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme); applyTheme(); initSidebar();
     const s = await refreshInfo(); if (!s || !s.workspace) return;
     renderShell();
     if (s.session && s.session.signing_in) watchSignIn();
@@ -1734,7 +1759,8 @@
     checkUpdate: () => { go("settings"); const b = document.querySelector('[data-act="check-update"]'); if (b) b.click(); },
   };
   /* ── Zoom: Ctrl or Cmd with + - 0, or Ctrl/Cmd with the mouse wheel. Remembered between runs. ── */
-  document.addEventListener("click", (e) => { document.querySelectorAll(".dh-more[open]").forEach((d) => { if (!d.contains(e.target) || e.target.closest(".dh-menu button")) d.removeAttribute("open"); }); });
+  document.addEventListener("click", (e) => { const t = e.target.closest("[data-theme-set]"); if (t) { localStorage.setItem("jf.theme", t.dataset.themeSet); applyTheme(); document.querySelectorAll("[data-theme-set]").forEach((b) => b.setAttribute("aria-pressed", String(b === t))); } });
+document.addEventListener("click", (e) => { document.querySelectorAll(".dh-more[open]").forEach((d) => { if (!d.contains(e.target) || e.target.closest(".dh-menu button")) d.removeAttribute("open"); }); });
 const ZOOM_STEPS = [0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
   let zoomLevel = 1;
   function applyZoom(z, announce) {

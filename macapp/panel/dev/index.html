@@ -16,11 +16,13 @@
     <button class="update-chip" id="update-chip" hidden></button>
     <div class="conn" id="conn" aria-live="polite"></div>
   </aside>
+  <div class="side-resizer" id="side-resizer" aria-hidden="true"></div>
   <main class="main">
     <div class="titlebar-space" data-drag></div>
     <div id="view" style="display:flex;flex-direction:column;min-height:0;flex:1"></div>
   </main>
 </div>
+<button class="side-toggle" id="side-toggle" type="button" title="Hide or show sidebar (Ctrl/Cmd+B)" aria-label="Toggle sidebar"><svg width="16" height="14" viewBox="0 0 16 14" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1" y="1" width="14" height="12" rx="2.5"/><path d="M6 1v12"/></svg></button>
 <div id="gate" class="gate"></div>
 <div id="overlay"></div>
 <div class="toasts" id="toasts" aria-live="polite"></div>
