@@ -413,6 +413,7 @@ td.num { white-space: nowrap; }
 .app.side-hidden .side-resizer { display: none; }
 .side-toggle { position: fixed; top: 4px; left: calc(var(--sidebar-w) - 40px); z-index: 40; width: 26px; height: 22px; display: grid; place-items: center; border: 0; border-radius: 6px; background: none; color: var(--text-2); cursor: pointer; }
 .side-toggle:hover { background: var(--fill-hover); color: var(--text); }
-.app.side-hidden ~ .side-toggle { left: 82px; }
+.app.side-hidden ~ .side-toggle { left: 15px; top: 32px; }
+.app.side-hidden .sidebar { padding-top: calc(var(--titlebar-h) + 40px); }
 .theme-seg { display: flex; width: 240px; }
 .theme-seg button { flex: 1 1 0; height: 28px; }
