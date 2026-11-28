@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.9.7
+
+### Added
+- Persist topics, level, and location to search.json and add Save search
+- Update banner, boards progress, bulk sign-off, saved answers count & follow-up drafts
+- Parallel pack building and direct scan --auto-apply / --direct bypassing Excel
+- Merge Packs tab into Documents
+
+### Fixed
+- ThinkingBlock fix, JD bullet leading, Documents Prepare selected & /app polish
+
 ## 1.9.6
 
 ### Added
