@@ -115,9 +115,9 @@ def usage_today(workspace: Optional[str] = None) -> Dict[str, float]:
 
 
 def daily_cap() -> int:
-    """MAX_APPLICATIONS_PER_DAY, default 25. 0 means no cap."""
-    raw = os.environ.get("MAX_APPLICATIONS_PER_DAY", "25").strip()
-    return int(raw) if raw.isdigit() else 25
+    """MAX_APPLICATIONS_PER_DAY, default 0 (no cap). 0 means no cap."""
+    raw = os.environ.get("MAX_APPLICATIONS_PER_DAY", "0").strip()
+    return int(raw) if raw.isdigit() else 0
 
 
 def summarize(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:

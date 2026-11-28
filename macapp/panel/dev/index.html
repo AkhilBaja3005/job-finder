@@ -10,12 +10,13 @@
 <body>
 <div class="app">
   <aside class="sidebar" aria-label="Main" data-drag>
-    <div class="brand" data-drag><span id="brand-logo"></span><b>Job Finder</b></div>
+    <div class="brand" data-drag><span id="brand-logo"></span><b>Job Finder</b><button class="side-toggle" id="side-toggle" type="button" title="Hide or show sidebar (Ctrl/Cmd+B)" aria-label="Toggle sidebar"><svg width="16" height="14" viewBox="0 0 16 14" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1" y="1" width="14" height="12" rx="2.5"/><path d="M6 1v12"/></svg></button></div>
     <nav class="nav" id="nav" aria-label="Sections"></nav>
     <div class="spacer"></div>
     <button class="update-chip" id="update-chip" hidden></button>
     <div class="conn" id="conn" aria-live="polite"></div>
   </aside>
+  <div class="side-resizer" id="side-resizer" aria-hidden="true"></div>
   <main class="main">
     <div class="titlebar-space" data-drag></div>
     <div id="view" style="display:flex;flex-direction:column;min-height:0;flex:1"></div>
@@ -27,5 +28,7 @@
 <script src="../icons.js"></script>
 <script src="mock-api.js"></script>
 <script src="../app.js"></script>
+<div id="dev-states" style="position:fixed;left:8px;bottom:8px;z-index:99999;font:11px -apple-system,sans-serif;background:#000c;color:#ddd;padding:6px 8px;border-radius:8px;max-width:90vw"><b>Dev states</b></div>
+<script src="dev-states.js"></script>
 </body>
 </html>

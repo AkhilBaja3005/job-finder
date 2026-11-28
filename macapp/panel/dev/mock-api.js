@@ -90,7 +90,7 @@ Applied AI/ML engineer with 3+ years of experience building production GenAI and
   };
 
   let capUsed = empty ? 0 : 3;
-  let capLimit = 20;
+  let capLimit = 0;
 
   const scanScript = [
     "[Scanner] Starting search: applied AI (intern) in London...",
@@ -331,7 +331,7 @@ Applied AI/ML engineer with 3+ years of experience building production GenAI and
       const ready = mockJobs.filter((j) => j.approved && mockPacks[j.id] && mockPacks[j.id].state === "signed_off");
       applyTargets = ready.slice(0, (options && options.limit) || 5);
       if (options && options.mode === "submit") {
-        capUsed = Math.min(capLimit, capUsed + applyTargets.length);
+        capUsed = capLimit ? Math.min(capLimit, capUsed + applyTargets.length) : capUsed + applyTargets.length;
       }
       return { ok: true };
     },
@@ -364,7 +364,7 @@ Applied AI/ML engineer with 3+ years of experience building production GenAI and
       currentSearch = s.name;
       return { ok: true, search: s.name };
     },
-    save_app_prefs: async (vals) => { if (vals && vals.daily_cap) capLimit = Number(vals.daily_cap) || 20; return { ok: true }; }, set_theme: async () => ({ ok: true }),
+    save_app_prefs: async (vals) => { if (vals && vals.daily_cap) capLimit = Number(vals.daily_cap) || 0; return { ok: true }; }, set_theme: async () => ({ ok: true }),
     check_update: async () => ({ ok: true, current: "1.9.1", latest: q.has("update") ? "1.10.0" : "1.9.1", newer: q.has("update"), url: "https://github.com" }),
     start_scan: async (options) => {
       activeTask = options && options.mode === "practice" ? "practice" : "scan";
