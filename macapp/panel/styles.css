@@ -67,6 +67,7 @@ h1, h2, h3, p { margin: 0; }
 .page-head .sub { color: var(--text-2); margin-top: 1px; }
 .page-head .actions { margin-left: auto; display: flex; align-items: center; gap: 10px; }
 .scroll { flex: 1; overflow-y: auto; padding: 4px 28px 32px; }
+.stack.wide { max-width: none; }
 .stack { max-width: 1080px; display: flex; flex-direction: column; gap: 16px; }
 
 /* ── Controls ──────────────────────────────────────────────────────────────── */

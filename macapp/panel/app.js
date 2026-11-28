@@ -509,7 +509,7 @@
 
     $("#view").innerHTML = head("Review", rv.jobs ? plural(total, "job") + " · " + approvedCount + " approved" : "Loading…", actions) +
       nextBannerHtml() +
-      '<div class="scroll"><div class="stack"><section class="card">' +
+      '<div class="scroll"><div class="stack wide"><section class="card">' +
       '<div class="toolbar">' +
         '<div class="search">' + icon("search") + '<input class="input" id="rev-q" type="search" placeholder="Filter company or role" value="' + esc(rv.query) + '" aria-label="Filter jobs"></div>' +
         '<div class="seg" role="group" aria-label="Filter">' +
@@ -821,7 +821,7 @@
 
     $("#view").innerHTML = head("Documents", packs ? plural(packs.length, "approved job") : "Prepare & inspect tailored CVs, cover letters, and checklists.", prepBtn) +
       nextBannerHtml() +
-      '<div class="scroll"><div class="stack">' + progressCard + bodyHtml + "</div></div>";
+      '<div class="scroll"><div class="stack wide">' + progressCard + bodyHtml + "</div></div>";
     if (progressCard) { renderRunStatus(); renderLog(true); }
   }
 
@@ -991,7 +991,7 @@
     const sync = '<button class="btn" data-act="sync">' + icon("refresh") + (a.syncing ? "Syncing…" : "Sync now") + "</button>";
     $("#view").innerHTML = head("Applications", a.rows ? plural(a.rows.length, "job") + " recorded" + stageSummary() + " · saved to your account" : "Loading…", sync) +
       nextBannerHtml() +
-      '<div class="scroll"><div class="stack"><section class="card"><div class="toolbar"><div class="search">' + icon("search") + '<input class="input" id="a-q" type="search" placeholder="Search company or role" value="' + esc(a.query) + '" aria-label="Search applications"></div>' +
+      '<div class="scroll"><div class="stack wide"><section class="card"><div class="toolbar"><div class="search">' + icon("search") + '<input class="input" id="a-q" type="search" placeholder="Search company or role" value="' + esc(a.query) + '" aria-label="Search applications"></div>' +
       '<div class="seg" role="group" aria-label="Filter">' + FILTERS.map(([v, l]) => '<button type="button" data-filter="' + v + '" aria-pressed="' + (a.filter === v) + '">' + l + "</button>").join("") + '</div></div><div id="a-body"></div></section></div></div>';
     renderAppsBody();
   }
