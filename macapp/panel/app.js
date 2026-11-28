@@ -799,16 +799,19 @@
         "</div></section>" +
         '<section class="card doc-viewer">' +
           '<div class="doc-head"><div class="dh-info"><div class="dh-title">' + esc(sel.role) + " @ " + esc(sel.company) + '</div><div class="dh-sub">Pack #' + esc(sel.id) + " · " + (isUnprepared ? "Not prepared yet" : isSigned ? "Signed off for Apply" : "Waiting for your sign-off") + "</div></div>" +
-          (isUnprepared ? "" : '<div class="dh-acts"><div class="dh-open">' +
-            '<button class="btn" data-open-pack="' + esc(sel.id) + ':cv">' + icon("external") + "CV</button>" +
-            (doc && doc.cover_letter ? '<button class="btn" data-open-pack="' + esc(sel.id) + ':cover">' + icon("external") + "Cover</button>" : "") +
-            '<button class="btn" data-open-pack="' + esc(sel.id) + ':jd">' + icon("external") + "JD</button>" +
-            '<button class="btn" data-open-pack="' + esc(sel.id) + ':review">' + icon("external") + "REVIEW</button></div><div class=\"dh-do\">" +
-            '<button class="btn" data-act="redo-pack" data-id="' + esc(sel.id) + '" title="Rebuild from the AI\'s saved answer (same result, picks up profile changes)">Regenerate</button>' +
-            '<button class="btn" data-act="new-draft" data-id="' + esc(sel.id) + '" title="Ask the AI again for a different draft">New draft</button>' +
-            '<button class="btn" data-act="revoke-pack" data-id="' + esc(sel.id) + '">Revoke</button>' +
+          (isUnprepared ? "" : '<div class="dh-acts">' +
             '<button class="btn ' + (isSigned ? "" : "primary") + '" data-act="signoff-pack" data-id="' + esc(sel.id) + '"' + (isSigned || signoffBlocked ? " disabled" : "") + ' title="' + esc((doc && doc.signoff_blocked_reason) || "") + '">' + icon("check") + (isSigned ? "Signed off" : "Docs OK") + "</button>" +
-          "</div></div>") + "</div>" +
+            '<details class="dh-more"><summary class="btn" aria-label="More actions">More &#9662;</summary><div class="dh-menu">' +
+              '<button data-act="redo-pack" data-id="' + esc(sel.id) + '" title="Rebuild from the AI\'s saved answer (same result, picks up profile changes)">Regenerate</button>' +
+              '<button data-act="new-draft" data-id="' + esc(sel.id) + '" title="Ask the AI again for a different draft">New draft</button>' +
+              '<button class="danger" data-act="revoke-pack" data-id="' + esc(sel.id) + '">Revoke sign-off</button>' +
+            "</div></details>" +
+          "</div>") + "</div>" +
+          (isUnprepared ? "" : '<div class="doc-links"><span>Open</span>' +
+            '<button data-open-pack="' + esc(sel.id) + ':cv">CV</button>' +
+            (doc && doc.cover_letter ? '<button data-open-pack="' + esc(sel.id) + ':cover">Cover</button>' : "") +
+            '<button data-open-pack="' + esc(sel.id) + ':jd">JD</button>' +
+            '<button data-open-pack="' + esc(sel.id) + ':review">REVIEW</button></div>') +
           (isUnprepared ? "" : '<div class="doc-tabs" role="tablist">' +
             tabs.map(([k, lbl]) => '<button role="tab" data-doc-tab="' + k + '" aria-selected="' + (d.tab === k) + '">' + lbl + "</button>").join("") +
           "</div>") +
@@ -1731,7 +1734,8 @@
     checkUpdate: () => { go("settings"); const b = document.querySelector('[data-act="check-update"]'); if (b) b.click(); },
   };
   /* ── Zoom: Ctrl or Cmd with + - 0, or Ctrl/Cmd with the mouse wheel. Remembered between runs. ── */
-  const ZOOM_STEPS = [0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+  document.addEventListener("click", (e) => { document.querySelectorAll(".dh-more[open]").forEach((d) => { if (!d.contains(e.target) || e.target.closest(".dh-menu button")) d.removeAttribute("open"); }); });
+const ZOOM_STEPS = [0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
   let zoomLevel = 1;
   function applyZoom(z, announce) {
     zoomLevel = z;

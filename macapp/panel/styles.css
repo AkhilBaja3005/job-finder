@@ -326,14 +326,19 @@ td.num { white-space: nowrap; }
 .doc-head { display: flex; align-items: center; gap: 10px; padding: 14px 20px; border-bottom: .5px solid var(--line); flex-wrap: wrap; }
 .doc-head .dh-title { font-size: 14px; font-weight: 650; overflow-wrap: anywhere; }
 .doc-head .dh-sub { font-size: 12px; color: var(--text-2); }
-.doc-head .dh-info { flex: 1 1 100%; }
-.doc-head .dh-acts { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; flex: 1 1 100%; margin-top: 2px; }
-.doc-head .dh-open, .doc-head .dh-do { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.doc-head .dh-open { padding: 3px; border-radius: 10px; background: var(--bg-2, rgba(255,255,255,.04)); border: .5px solid var(--line); }
-.doc-head .dh-open .btn { border-color: transparent; background: transparent; }
-.doc-head .dh-open .btn:hover { background: rgba(255,255,255,.07); }
-.doc-head .dh-do { margin-left: auto; }
-.doc-head .dh-do .btn:not(.primary) { font-size: 12.5px; }
+.doc-head { flex-wrap: nowrap; align-items: flex-start; }
+.doc-head .dh-info { flex: 1 1 auto; min-width: 0; }
+.doc-head .dh-acts { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.dh-more { position: relative; }
+.dh-more > summary { list-style: none; cursor: pointer; }
+.dh-more > summary::-webkit-details-marker { display: none; }
+.dh-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; min-width: 170px; padding: 4px; border-radius: 10px; background: var(--bg-elev, #26282c); border: .5px solid var(--line); box-shadow: 0 8px 24px rgba(0,0,0,.4); display: flex; flex-direction: column; }
+.dh-menu button { text-align: left; padding: 8px 10px; border: 0; border-radius: 7px; background: none; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+.dh-menu button:hover { background: rgba(255,255,255,.07); }
+.dh-menu button.danger { color: var(--danger, #ff7b72); }
+.doc-links { display: flex; align-items: center; gap: 14px; padding: 8px 20px; border-bottom: .5px solid var(--line); font-size: 12px; color: var(--text-2); }
+.doc-links button { border: 0; background: none; padding: 0; font: inherit; color: var(--accent, #4aa3ff); cursor: pointer; }
+.doc-links button:hover { text-decoration: underline; }
 .doc-tabs { display: flex; gap: 4px; padding: 10px 20px 0; border-bottom: .5px solid var(--line); }
 .doc-tabs button { padding: 7px 12px; border: 0; background: none; color: var(--text-2); cursor: pointer; border-bottom: 2px solid transparent; font-weight: 500; }
 .doc-tabs button:hover { color: var(--text); }
