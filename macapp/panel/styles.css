@@ -324,10 +324,10 @@ td.num { white-space: nowrap; }
 .doc-item .di-co { font-size: 12px; color: var(--text-2); display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .doc-viewer { display: flex; flex-direction: column; min-height: 420px; }
 .doc-head { display: flex; align-items: center; gap: 10px; padding: 14px 20px; border-bottom: .5px solid var(--line); flex-wrap: wrap; }
-.doc-head .dh-info { min-width: 0; flex: 1; }
-.doc-head .dh-title { font-size: 14px; font-weight: 650; }
+.doc-head .dh-info { flex: 1 1 260px; min-width: min(260px, 100%); }   /* the title keeps a readable width; the buttons wrap below it instead of squeezing it */
+.doc-head .dh-title { font-size: 14px; font-weight: 650; overflow-wrap: anywhere; }
 .doc-head .dh-sub { font-size: 12px; color: var(--text-2); }
-.doc-head .dh-acts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.doc-head .dh-acts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: 0 1 auto; margin-left: auto; }
 .doc-tabs { display: flex; gap: 4px; padding: 10px 20px 0; border-bottom: .5px solid var(--line); }
 .doc-tabs button { padding: 7px 12px; border: 0; background: none; color: var(--text-2); cursor: pointer; border-bottom: 2px solid transparent; font-weight: 500; }
 .doc-tabs button:hover { color: var(--text); }
