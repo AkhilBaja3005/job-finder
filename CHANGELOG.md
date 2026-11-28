@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.9.8
+
+### Added
+- App zoom + cleaner pack header
+
+### Fixed
+- The pack header keeps a readable title; the action buttons wrap below it
+
 ## 1.9.7
 
 ### Added
