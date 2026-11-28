@@ -410,4 +410,5 @@ td.num { white-space: nowrap; }
 .side-toggle { position: fixed; top: 6px; left: 78px; z-index: 40; width: 26px; height: 22px; display: grid; place-items: center; border: 0; border-radius: 6px; background: none; color: var(--text-2); cursor: pointer; }
 .side-toggle:hover { background: var(--fill-hover); color: var(--text); }
 .app.side-hidden ~ .side-toggle, .app.side-hidden .side-toggle { left: 78px; }
-.theme-seg { min-width: 240px; }
+.theme-seg { display: flex; width: 240px; }
+.theme-seg button { flex: 1 1 0; height: 28px; }
