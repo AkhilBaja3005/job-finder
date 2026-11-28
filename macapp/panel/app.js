@@ -894,12 +894,12 @@
       '<span class="score-pill">Ready: <strong>' + esc(jobs ? plural(jobs.length, "pack") : "—") + "</strong></span>" +
       '<span class="score-pill">Google session: <strong>' + (inf.session && inf.session.signed_in ? "Active" : "Sign-in needed") + "</strong></span>" +
       '<span class="score-pill">Chrome dock: <strong>' + (inf.app_prefs && inf.app_prefs.dock_browser ? "On" : "Off") + "</strong></span>" +
-      '<span class="score-pill">Daily cap: <strong>' + cap.used + "/" + cap.limit + "</strong></span>" +
+      '<span class="score-pill">Daily cap: <strong>' + (cap.limit ? cap.used + "/" + cap.limit : "no limit") + "</strong></span>" +
       "</div>";
 
     $("#view").innerHTML = head("Apply", (jobs ? plural(jobs.length, "signed-off job") : "Loading…") + (cap.limit ? " · Daily cap " + cap.used + "/" + cap.limit : " · " + cap.used + " applied today"), '<span id="run-btn">' + applyButton() + "</span>") +
       nextBannerHtml() +
-      '<div class="scroll"><div class="stack">' +
+      '<div class="scroll"><div class="stack wide">' +
       '<section class="card card-pad form">' +
         preflightHtml +
         '<div class="cap-bar"><span class="label">Daily cap</span><div class="progress"><i style="width:' + pct + '%"></i></div>' +

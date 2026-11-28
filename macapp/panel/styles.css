@@ -117,7 +117,7 @@ textarea.input { height: auto; padding: 7px 9px; resize: vertical; min-height: 6
 .card { background: var(--surface); border: .5px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-1); }
 .card-pad { padding: 18px 20px; }
 .card h2 { font-size: 13px; font-weight: 650; }
-.card .card-head { display: flex; align-items: center; gap: 10px; padding: 14px 20px; border-bottom: .5px solid var(--line); }
+.card .card-head { display: flex; align-items: center; gap: 10px; padding: 0 20px; min-height: 52px; border-bottom: .5px solid var(--line); }
 .card .card-head .sub { color: var(--text-3); font-weight: 400; margin-left: 2px; }
 .card .card-head .right { margin-left: auto; display: flex; gap: 8px; align-items: center; }
 .cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: stretch; }
