@@ -407,11 +407,12 @@ td.num { white-space: nowrap; }
 .app.side-hidden .brand { justify-content: center; padding-left: 0; padding-right: 0; }
 .app.side-hidden .brand b, .app.side-hidden .nav button > span, .app.side-hidden .conn, .app.side-hidden .update-chip { display: none; }
 .app.side-hidden .nav button { justify-content: center; padding: 0; position: relative; }
-.app.side-hidden .nav button svg { width: 18px; height: 18px; }
+.app.side-hidden .nav button svg { width: 16px; height: 16px; }
 .side-resizer { position: absolute; top: 0; bottom: 0; left: calc(var(--sidebar-w) - 3px); width: 6px; cursor: col-resize; z-index: 30; }
 .side-resizer:hover, .side-resizer.dragging { background: var(--accent-soft); }
 .app.side-hidden .side-resizer { display: none; }
 .side-toggle { margin-left: auto; width: 26px; height: 24px; display: grid; place-items: center; border: 0; border-radius: 6px; background: none; color: var(--text-2); cursor: pointer; flex: none; }
+.brand .side-toggle svg { width: 15px; height: 13px; color: inherit; }
 .side-toggle:hover { background: var(--fill-hover); color: var(--text); }
 .side-toggle:focus:not(:focus-visible) { outline: none; }
 .app.side-hidden .brand { flex-direction: column; gap: 10px; padding-bottom: 12px; }
