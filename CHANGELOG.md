@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.9.9
+
+### Fixed
+- Clicking a job row in Documents selects it again
+
 ## 1.9.8
 
 ### Added
