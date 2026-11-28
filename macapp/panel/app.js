@@ -335,7 +335,7 @@
 
     $("#view").innerHTML = head("Search", "Discover and score jobs into your search workbook." + usageNote(), '<span id="run-btn">' + scanButton() + "</span>") +
       nextBannerHtml() +
-      '<div class="scroll"><div class="stack">' + checklist() + profileCard() + '<div class="cols">' +
+      '<div class="scroll"><div class="stack wide">' + checklist() + profileCard() + '<div class="cols">' +
       '<section class="card card-pad form" aria-label="Search settings">' +
         savedChips +
         '<div class="field"><label>Topics or roles</label>' + tagsInput("topics", f.topics, "Add a topic or role and press Return") + '<div class="help">Add one or more roles/topics. Every search gets its own Excel workbook.</div></div>' +
