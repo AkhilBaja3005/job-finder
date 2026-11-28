@@ -1219,7 +1219,7 @@
   document.addEventListener("scroll", (e) => { if (e.target && e.target.id === "log") { const l = e.target; S.stick = l.scrollTop + l.clientHeight >= l.scrollHeight - 30; } }, true);
 
   document.addEventListener("click", async (e) => {
-    const el = e.target.closest("button, [data-nav], th[data-sort]"); if (!el) return;
+    const el = e.target.closest("button, [data-nav], [data-doc-sel], th[data-sort]"); if (!el) return;
     const d = el.dataset;
     if (d.nav) return go(d.nav);
     if (d.goto) return go(d.goto);
