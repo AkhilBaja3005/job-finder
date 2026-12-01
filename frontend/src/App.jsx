@@ -1,3 +1,4 @@
+import EvidenceRiskPanel from './components/EvidenceRiskPanel';
 import React, { useState, useEffect, useRef, useCallback, useMemo, Suspense, lazy } from 'react';
 import { useModalA11y } from './hooks/useModalA11y';
 
@@ -7009,6 +7010,8 @@ function App() {
                         ))}
                       </div>
                     </div>
+
+                    <EvidenceRiskPanel panel={analysisResult.evidence_panel} />
 
                     {/* Skills Tags */}
                     <div style={{ marginTop: '20px' }}>

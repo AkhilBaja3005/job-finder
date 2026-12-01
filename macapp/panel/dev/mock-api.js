@@ -190,6 +190,20 @@ Applied AI/ML engineer with 3+ years of experience building production GenAI and
       }
       return { ok: true, jobs: mockJobs.map((j) => ({ ...j })) };
     },
+    add_job_links: async (text) => {
+      await wait(900);
+      const links = String(text || "").split(/\s+/).filter(Boolean);
+      const results = links.map((u, i) => {
+        if (!/^https?:\/\//.test(u)) return { url: u, status: "error", error: "Not a usable link: not an http(s) address" };
+        if (/blocked/.test(u)) return { url: u, status: "error", error: "The site blocked the read. Open it in Chrome and add the job by hand." };
+        if (mockJobs.some((j) => j.url === u)) return { url: u, status: "duplicate", title: "Already in the list", company: "" };
+        const id = String(100 + mockJobs.length + i);
+        const job = { id, role: "Pasted Role " + id, company: "Example Co", level: "intern", years: "not stated", fit: 80, scored_by: "AI", match: "", closing: "", url: u, approved: false };
+        mockJobs.push(job);
+        return { url: u, status: "added", title: job.role, company: job.company, fit: job.fit, id };
+      });
+      return { ok: true, results, added: results.filter((r) => r.status === "added").length, search: currentSearch };
+    },
     approve_jobs: async (payload) => {
       let count = 0;
       if (payload && Array.isArray(payload.ids)) {

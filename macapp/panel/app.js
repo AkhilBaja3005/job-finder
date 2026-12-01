@@ -18,6 +18,7 @@
     next: null,           // from api.next_step()
     searches: [],         // from api.list_searches()
     currentSearch: "",
+    addLink: { text: "", busy: false, results: [] },
     form: {
       topic: "", topics: [], level: "all", search: "", into: "",
       roles: [], location: "", timeframe: "1m", min_ats: 65, limit: 0,
@@ -324,6 +325,16 @@
     }
   }
 
+  function addLinkCard() {
+    const a = S.addLink;
+    const rows = a.results.map((r) => '<div class="al-row ' + r.status + '"><span class="al-tag">' + (r.status === "added" ? "Added" : r.status === "duplicate" ? "Already there" : "Failed") + '</span><span class="al-main">' +
+      (r.status === "error" ? esc(r.error || "Could not add") : esc((r.title || "Job") + (r.company ? " · " + r.company : "")) + (r.fit ? " · fit " + r.fit : "")) + '</span><span class="al-url">' + esc(r.url) + "</span></div>").join("");
+    return '<section class="card card-pad add-link" aria-label="Add a job link"><div class="al-head"><h2>Add a job link</h2><span class="help">Paste one or more posting links (one per line). Each is read, scored and added to this search for you to review.</span></div>' +
+      '<div class="al-form"><textarea class="input" id="al-text" rows="2" placeholder="Paste a job posting link" spellcheck="false"' + (a.busy ? " disabled" : "") + ">" + esc(a.text) + "</textarea>" +
+      '<button type="button" class="btn primary" data-act="add-links"' + (a.busy ? " disabled" : "") + ">" + (a.busy ? "Reading…" : "Add") + "</button></div>" +
+      (rows ? '<div class="al-results">' + rows + "</div>" : "") + "</section>";
+  }
+
   function renderSearch() {
     const f = S.form;
     const savedChips = S.searches.length
@@ -335,7 +346,7 @@
 
     $("#view").innerHTML = head("Search", "Discover and score jobs into your search workbook." + usageNote(), '<span id="run-btn">' + scanButton() + "</span>") +
       nextBannerHtml() +
-      '<div class="scroll"><div class="stack wide">' + checklist() + profileCard() + '<div class="cols">' +
+      '<div class="scroll"><div class="stack wide">' + checklist() + profileCard() + addLinkCard() + '<div class="cols">' +
       '<section class="card card-pad form" aria-label="Search settings">' +
         savedChips +
         '<div class="field"><label>Topics or roles</label>' + tagsInput("topics", f.topics, "Add a topic or role and press Return") + '<div class="help">Add one or more roles/topics. Every search gets its own Excel workbook.</div></div>' +
@@ -1374,6 +1385,21 @@
           await loadDocuments(S.docs.selectedId);
           await refreshNextStep();
         }
+        return;
+      }
+      case "add-links": {
+        const ta = $("#al-text"); S.addLink.text = ta ? ta.value : S.addLink.text;
+        if (!S.addLink.text.trim()) { toast("Paste a job link first.", "bad"); return; }
+        S.addLink.busy = true; S.addLink.results = []; renderSearch();
+        const r = await call("add_job_links", S.addLink.text, S.form.search || null);
+        S.addLink.busy = false;
+        if (r && r.ok) {
+          S.addLink.results = r.results || [];
+          S.addLink.text = S.addLink.results.filter((x) => x.status === "error").map((x) => x.url).join("\n");
+          await loadSearches(); await refreshNextStep();
+          toast(r.added ? plural(r.added, "job") + " added. Find " + (r.added === 1 ? "it" : "them") + " in Review." : "Nothing was added.", r.added ? undefined : "bad");
+        } else toast((r && r.error) || "Could not add the link.", "bad");
+        renderSearch();
         return;
       }
       case "save-search": {

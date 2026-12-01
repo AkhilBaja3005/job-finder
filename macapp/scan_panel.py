@@ -1672,6 +1672,28 @@ class Api:
             rows = ExcelTracker(s.scanned).rows() if s.exists else []
             return {"ok": True, "jobs": [self._job_dict(r) for r in rows]}
 
+    def add_job_links(self, text: str, search: Optional[str] = None) -> Dict[str, Any]:
+        """Add jobs from pasted posting links to the current search. They land in Review as New, not approved."""
+        ws = workspace_dir()
+        with self._ws_env(ws):
+            import asyncio
+            from services import job_link, searches
+            from services.excel_tracker import ExcelTracker
+            from job_finder_mcp.tools.profile_tools import load_profile_data
+            links = job_link.split_links(text)
+            if not links:
+                return {"ok": False, "error": "Paste at least one job link."}
+            s = searches.resolve_current(known_search(search))
+            candidate = (load_profile_data() or {}).get("candidate", {})
+            tracker = ExcelTracker(s.scanned)
+
+            async def _run() -> list:
+                return [await job_link.add_job_from_url(u, tracker, candidate) for u in links]
+
+            results = asyncio.run(_run())
+            return {"ok": True, "results": results, "added": sum(1 for r in results if r["status"] == "added"),
+                    "search": s.name}
+
     def approve_jobs(self, payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         ws = workspace_dir()
         data = payload or {}

@@ -34,6 +34,7 @@ from services.application_tracker import record_application
 from services.recruiter_extractor import extract_recruiter
 from services.outreach_generator import generate_outreach_message
 from services.cron_scheduler import process_and_send_user_digest
+from services import evidence_panel as _evidence
 from routes.job_routes import _extract_company_from_jd, _check_rate_limit
 
 
@@ -255,6 +256,7 @@ async def analyze_job(request: JobAnalysisRequest, http_request: Request, author
                 async def cached_event_generator():
                     yield json.dumps({"type": "log", "message": "Loaded analysis from local cache!"}) + "\n"
                     company_name = await asyncio.to_thread(_extract_company_from_jd, request.job_description or "", request.job_url)
+                    cached = _evidence.attach(dict(cached), session_resume_data, request.job_description or "", request.job_title or "", company_name or "")
                     yield json.dumps({
                         "type": "result",
                         "job_title": request.job_title or "",
@@ -357,6 +359,7 @@ async def analyze_job(request: JobAnalysisRequest, http_request: Request, author
             if request.skip_tailoring:
                 dumped = analysis.model_dump()
                 company_name = await asyncio.to_thread(_extract_company_from_jd, jd_text or "", request.job_url)
+                _evidence.attach(dumped, session_resume_data, jd_text or "", job_title or "", company_name or "")
                 yield json.dumps({
                     "type": "result",
                     "percent": 100,
@@ -706,6 +709,7 @@ async def analyze_job(request: JobAnalysisRequest, http_request: Request, author
                 print(f"[analyze_job] Note on plaintext artifact cleanup: {cleanup_err}")
 
             set_cached_analysis(token, job_title or "", jd_text or "", dumped, request.user_selected_skills, session_resume_data)
+            _evidence.attach(dumped, session_resume_data, jd_text or "", job_title or "", extracted_company or "")
 
             yield json.dumps({
                 "type": "result",
