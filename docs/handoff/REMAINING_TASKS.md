@@ -46,6 +46,12 @@ Owner: **Agent** = a coding agent can do it. **Owner** = needs the repository ow
 - [x] Remove the scratch worktree `../job-finder-cv-eval` after the open PR merges (`git worktree remove`).
 - [x] Keep `docs/handoff/STATUS.md` current when you stop.
 
+## 6b. Scan health (Agent)
+- [x] Warn when the Gemini key is dead or missing: banner on Search and Review, and Keyword rows say why (`scored_reason`). A rejected key is shared with the panel through `data/scan_health.json` (`backend/services/scan_health.py`).
+- [x] Pre-scan check (`Api.preflight`): Gemini key, LinkedIn cool-down, Chrome sign-ins, tab limit, free disk. Shown on Search before Run; blocks nothing.
+- [x] LinkedIn 429 cool-down countdown on the Run page (read from the shared cool-down in `job_searcher`).
+- [x] Why a job was dropped (wrong level, off topic, duplicate, closed): saved per search as `dropped_jobs.json`, counts in the Funnel line, "Show dropped" list in Review (`Api.list_dropped`).
+
 ## 7. Rules that must not be broken
 - No invented facts on any CV or cover letter. A skill the resume lacks reaches a CV only through `Api.confirm_experience` (the owner's own sentence).
 - The in-app browser, Google sign-in gate, Chrome dock and the grounding tools stay working.

@@ -30,7 +30,8 @@
       counts: { found: 0, position: 0, submitted: 0, needs_review: 0, skipped: 0 },
       exit: null, started: false, appliedRows: [],
     },
-    review: { jobs: null, loading: false, filter: "all", query: "", selected: new Set(), minAts: 75, search: "" },
+    review: { jobs: null, loading: false, filter: "all", query: "", selected: new Set(), minAts: 75, search: "", dropped: null, showDropped: false },
+    health: { gemini: null, linkedin_wait: 0, at: 0, preflight: null },   // scan health: from preflight() and every poll()
     packs: { list: null, loading: false, selected: new Set() },
     docs: { packs: null, selectedId: null, tab: "review", data: null, loading: false },
     apply: { jobs: null, cap: { used: 0, limit: 20 }, loading: false, mode: "preview", limit: 5, headless: false, results: [] },
@@ -89,6 +90,41 @@
   function tagsInput(id, values, placeholder) {
     return '<div class="tags" data-tags="' + id + '">' + values.map((v, i) => '<span class="tag">' + esc(v) + '<button type="button" data-rm="' + id + ":" + i + '" aria-label="Remove ' + esc(v) + '">' + icon("x") + "</button></span>").join("") +
       '<input type="text" aria-label="' + esc(placeholder) + '" placeholder="' + (values.length ? "" : esc(placeholder)) + '"></div>';
+  }
+  function geminiBannerHtml() {
+    const g = S.health.gemini;
+    if (!g || g.status === "ok") return "";
+    return '<div class="banner ' + (g.status === "dead" ? "bad" : "warn") + '" role="alert" id="gemini-banner" style="margin:0 28px 10px"><strong>' +
+      (g.status === "dead" ? "Gemini key rejected." : "No Gemini key.") + "</strong> " + esc(g.reason) + ' <button type="button" class="btn quiet" data-goto="settings">Open Settings</button></div>';
+  }
+  function preflightHtml() {
+    const p = S.health.preflight;
+    if (!p) return '<section class="card" id="preflight" aria-label="Before you run"><div class="card-head"><h2>Before you run</h2></div><div class="card-pad"><div class="skeleton"></div></div></section>';
+    return '<section class="card" id="preflight" aria-label="Before you run"><div class="card-head"><h2>Before you run</h2><div class="right"><button class="btn quiet" data-act="recheck">Check again</button></div></div>' +
+      '<div class="card-pad"><ul class="preflight">' + p.items.map((i) =>
+        '<li class="pf ' + esc(i.level) + '"><span class="dot ' + (i.level === "ok" ? "good" : "") + '"></span><strong>' + esc(i.label) + "</strong> " + esc(i.detail) + "</li>").join("") +
+      '</ul><div class="help">This only informs. Nothing here stops a run.</div></div></section>';
+  }
+  async function loadPreflight() {
+    const r = await call("preflight");
+    if (!r || !r.ok) return;
+    S.health.preflight = r;
+    const g = r.items.find((i) => i.id === "gemini");
+    S.health.gemini = g ? { status: g.level === "ok" ? "ok" : g.level === "bad" ? "dead" : "missing", reason: g.detail } : S.health.gemini;
+    if (S.view === "search" || S.view === "review") refreshHealthUi();
+  }
+  function refreshHealthUi() {
+    const old = $("#gemini-banner"); const html = geminiBannerHtml();
+    if (old) old.remove();
+    const host = $("#health-slot");
+    if (host) host.innerHTML = html;
+    const pf = $("#preflight"); if (pf) pf.outerHTML = preflightHtml();
+  }
+  function fmtWait(sec) { const m = Math.floor(sec / 60), s2 = sec % 60; return m + ":" + String(s2).padStart(2, "0"); }
+  function tickCooldown() {
+    const el = $("#cooldown"); if (!el) return;
+    const w = Math.max(0, Math.round(S.health.linkedin_wait - (Date.now() - S.health.at) / 1000));
+    el.innerHTML = w > 0 && S.run.running ? badge("LinkedIn cool-down " + fmtWait(w), "warn") : "";
   }
   function badge(text, kind) { return '<span class="badge ' + (kind || "") + '">' + esc(text) + "</span>"; }
 
@@ -254,7 +290,7 @@
     renderShell();
     renderView();
     if (view === "search") loadSearches();
-    if (view === "review") { loadSearches(); loadReview(); }
+    if (view === "review") { loadSearches(); loadReview(); loadDropped(); if (!S.health.preflight) loadPreflight(); }
     if (view === "documents") loadDocuments();
     if (view === "apply") loadApply();
     if (view === "apps" && S.apps.rows === null) loadApps();
@@ -375,8 +411,8 @@
       : '<div class="field" style="display:flex;justify-content:flex-end"><button type="button" class="btn quiet" data-act="save-search">Save search</button></div>';
 
     $("#view").innerHTML = head("Search", "Discover and score jobs into your search workbook." + usageNote(), '<span id="run-btn">' + scanButton() + "</span>") +
-      nextBannerHtml() +
-      '<div class="scroll"><div class="stack wide fill-page">' + checklist() + profileCard() + addLinkCard() + '<div class="cols fill">' +
+      nextBannerHtml() + '<div id="health-slot">' + geminiBannerHtml() + "</div>" +
+      '<div class="scroll"><div class="stack wide fill-page">' + checklist() + preflightHtml() + profileCard() + addLinkCard() + '<div class="cols fill">' +
       '<section class="card card-pad form" aria-label="Search settings">' +
         savedChips +
         '<div class="field"><label>Topics or roles</label>' + tagsInput("topics", f.topics, "Add a topic or role and press Return") + '<div class="help">Add one or more roles/topics. Every search gets its own Excel workbook.</div></div>' +
@@ -401,15 +437,17 @@
             '<label class="row-between" style="font-weight:400;color:var(--text)"><span>AI-score all levels</span><span class="switch"><input type="checkbox" id="f-score-all"' + (f.score_all ? " checked" : "") + '><i></i></span></label></div></div>' +
         "</div></details>" +
       "</section>" +
-      '<section class="card act-card" aria-label="Activity"><div class="card-head"><h2>Activity</h2><span id="rate-badge"></span><div class="right"><button class="btn quiet" data-act="copy-log">Copy</button><button class="btn quiet" data-act="open-logs">Open log files</button></div></div>' +
+      '<section class="card act-card" aria-label="Activity"><div class="card-head"><h2>Activity</h2><span id="rate-badge"></span><span id="cooldown"></span><div class="right"><button class="btn quiet" data-act="copy-log">Copy</button><button class="btn quiet" data-act="open-logs">Open log files</button></div></div>' +
         '<div class="card-pad"><div class="status-line" aria-live="polite"><span class="dot" id="run-dot"></span><span class="state" id="run-state"></span><span class="detail" id="run-detail"></span></div>' +
         '<div class="progress" id="run-bar"><i></i></div>' +
+        '<div class="funnel-line" id="funnel-line" aria-live="polite"></div>' +
         '<div class="tiles"><div class="tile"><b class="num" id="t-found">0</b><span>Found</span></div><div class="tile"><b class="num" id="t-checked">0</b><span>Checked</span></div>' +
           '<div class="tile"><b class="num" id="t-skip">0</b><span>Dropped</span></div><div class="tile warn"><b class="num" id="t-rev">0</b><span>Errors</span></div></div>' +
         '<div class="live" id="live" hidden><div class="live-bar"><span class="live-title" id="live-title"></span><span class="live-url" id="live-url"></span></div><img id="live-img" alt="Browser preview"></div>' +
         '<div class="log-wrap"><div class="log" id="log" role="log" aria-label="Run log" tabindex="0"></div></div></div></section>' +
       "</div></div></div>";
     updateModeHelp(); renderRunStatus(); renderLog(true);
+    if (!S.health.preflight) loadPreflight();
   }
 
   function updateModeHelp() {
@@ -442,6 +480,13 @@
     if ($("#t-skip")) $("#t-skip").textContent = active ? c.skipped : 0;
     if ($("#t-rev")) $("#t-rev").textContent = active ? c.needs_review : 0;
     if ($("#t-sub")) $("#t-sub").textContent = active ? c.submitted : 0;
+    const fl = $("#funnel-line");
+    if (fl) {
+      const fun = active ? r.lines.filter((ln) => /\[Scan\] Funnel:/.test(ln)).pop() : "";
+      fl.textContent = fun ? fun.replace(/^.*\[Scan\] /, "") : "";
+      fl.hidden = !fun;
+    }
+    tickCooldown();
     const rb = $("#rate-badge");
     if (rb) {
       const limited = active && r.lines.some((ln) => /quota limit reached|429/i.test(ln));
@@ -509,6 +554,12 @@
   async function pollRun() {
     const r = await call("poll", S.run.offset);
     if (!r || r.lines === undefined) return;
+    if (r.health) {
+      S.health.linkedin_wait = r.health.linkedin_wait || 0; S.health.at = Date.now();
+      const was = S.health.gemini && S.health.gemini.status;
+      S.health.gemini = r.health.gemini;
+      if (was !== (r.health.gemini && r.health.gemini.status)) refreshHealthUi();
+    }
     S.run.offset = r.next; S._newLines = r.lines; S.run.lines.push(...r.lines); S.run.counts = r.counts || S.run.counts;
     const was = S.run.running; S.run.running = r.running; S.run.exit = r.exit_code;
     if (Array.isArray(r.applied_rows) && r.applied_rows.length) {
@@ -529,7 +580,8 @@
       } else {
         toast(r.exit_code === 0 || r.exit_code === null ? "Search finished." : "Search ended with an error.", r.exit_code ? "bad" : "");
         loadSearches();
-        S.review.jobs = null;
+        S.review.jobs = null; S.review.dropped = null;
+        loadPreflight();
       }
       await refreshNextStep();
     }
@@ -543,6 +595,27 @@
     S.review.jobs = r && r.ok && Array.isArray(r.jobs) ? r.jobs : [];
     S.review.loading = false;
     if (S.view === "review") renderReview();
+  }
+
+  async function loadDropped() {
+    const r = await call("list_dropped", S.review.search || null);
+    S.review.dropped = r && r.ok ? r : { counts: {}, labels: {}, dropped: [] };
+    if (S.view === "review") renderReview();
+  }
+  function droppedHtml() {
+    const d = S.review.dropped;
+    if (!d) return "";
+    const total = (d.dropped || []).length;
+    const parts = Object.keys(d.counts || {}).map((k) => esc(d.counts[k]) + " " + esc(((d.labels || {})[k] || k)).toLowerCase());
+    const summary = total ? "Last scan dropped " + total + " posting" + (total === 1 ? "" : "s") + (parts.length ? ": " + parts.join(", ") : "") + "." : "";
+    if (!total) return "";
+    let list = "";
+    if (S.review.showDropped) {
+      list = '<div class="table-wrap"><table><thead><tr><th>Job</th><th>Why</th><th>Source</th></tr></thead><tbody>' +
+        d.dropped.slice(0, 500).map((j) => '<tr><td class="job"><div class="co">' + esc(j.company) + '</div><div class="ro">' + esc(j.title) + "</div></td><td>" + badge((d.labels || {})[j.reason] || j.reason, "") + ' <span class="src">' + esc(j.why) + '</span></td><td class="num">' + esc(j.source) + "</td></tr>").join("") +
+        "</tbody></table></div>";
+    }
+    return '<div class="dropped-card" id="dropped-card"><div class="row-between" style="padding:10px 16px"><span id="dropped-summary">' + summary + '</span><button class="btn quiet" data-act="toggle-dropped">' + (S.review.showDropped ? "Hide dropped" : "Show dropped") + "</button></div>" + list + "</div>";
   }
 
   function filteredReviewJobs() {
@@ -570,7 +643,7 @@
       '<button class="btn primary" data-act="approve-min">Approve ≥ ' + esc(rv.minAts) + "%</button></div>";
 
     $("#view").innerHTML = head("Review", rv.jobs ? plural(total, "job") + " · " + approvedCount + " approved" : "Loading…", actions) +
-      nextBannerHtml() +
+      nextBannerHtml() + '<div id="health-slot">' + geminiBannerHtml() + "</div>" +
       '<div class="scroll"><div class="stack wide"><section class="card">' +
       '<div class="toolbar">' +
         '<div class="search">' + icon("search") + '<input class="input" id="rev-q" type="search" placeholder="Filter company or role" value="' + esc(rv.query) + '" aria-label="Filter jobs"></div>' +
@@ -582,7 +655,7 @@
           '<button class="btn" data-act="revoke-selected"' + (rv.selected.size ? "" : " disabled") + ">Revoke selected</button>" +
         "</div>" +
       "</div>" +
-      '<div id="rev-body"></div></section></div></div>';
+      droppedHtml() + '<div id="rev-body"></div></section></div></div>';
     renderReviewBody();
   }
 
@@ -613,7 +686,8 @@
           '<td class="chk-col"><input type="checkbox" data-rev-chk="' + esc(j.id) + '"' + (rv.selected.has(j.id) ? " checked" : "") + ' aria-label="Select ' + esc(j.role) + '"></td>' +
           '<td class="job"><div class="co">' + esc(j.company) + '</div><div class="ro">' + esc(j.role) + '<span class="src"> · ' + esc(j.level) + (j.years && j.years !== "not stated" ? " · " + esc(j.years) + " yrs" : "") + "</span></div></td>" +
           "<td>" + (j.match ? badge(j.match, matchKind) : "—") + "</td>" +
-          '<td><span class="score num"><span class="bar"><i style="width:' + Math.min(100, fit) + '%"></i></span>' + fit + "%" + (j.scored_by ? '<span class="src' + (j.scored_by === "AI" ? " ai" : "") + '">' + esc(j.scored_by) + "</span>" : "") + "</span></td>" +
+          '<td><span class="score num"><span class="bar"><i style="width:' + Math.min(100, fit) + '%"></i></span>' + fit + "%" + (j.scored_by ? '<span class="src' + (j.scored_by === "AI" ? " ai" : "") + '">' + esc(j.scored_by) + "</span>" : "") + "</span>" +
+            (j.scored_reason ? '<div class="why-kw" title="' + esc(j.scored_reason) + '">' + esc(j.scored_by || "Keyword") + ": " + esc(j.scored_reason) + "</div>" : "") + "</td>" +
           '<td class="num">' + (j.closing ? esc(j.closing) : "—") + "</td>" +
           "<td>" + badge(j.approved ? "Approved" : "Pending", j.approved ? "good" : "") + "</td>" +
           '<td class="acts">' +
@@ -1221,7 +1295,7 @@
       call("set_status", url, v).then(async (r) => { if (r && r.ok) { toast("Status updated."); await loadApps(true); await refreshInfo(); } else toast((r && r.error) || "Could not update.", "bad"); });
       return;
     }
-    if (t.id === "rev-search") { S.review.search = t.value; S.review.selected.clear(); loadReview(); return; }
+    if (t.id === "rev-search") { S.review.search = t.value; S.review.selected.clear(); S.review.dropped = null; loadReview(); loadDropped(); return; }
     if (t.id === "rev-all") {
       const jobs = filteredReviewJobs();
       if (t.checked) jobs.forEach((j) => S.review.selected.add(j.id));
@@ -1594,6 +1668,8 @@
       case "sync": { if (S.apps.syncing) return; S.apps.syncing = true; renderView(); const r = await call("sync_cloud_now"); S.apps.syncing = false;
         if (r && r.ok) toast(r.pushed ? "Added " + plural(r.pushed, "application") + " to your account." : "Your account is up to date."); else toast((r && r.error) || "Sync failed.", "bad"); await loadApps(true); await refreshInfo(); renderView(); return; }
       case "more": S.apps.limit += 200; renderAppsBody(); return;
+      case "recheck": { S.health.preflight = null; refreshHealthUi(); await loadPreflight(); return; }
+      case "toggle-dropped": { S.review.showDropped = !S.review.showDropped; renderReview(); return; }
       case "copy-log": { try { await navigator.clipboard.writeText(S.run.lines.join("\n")); toast("Log copied."); } catch (_) { toast("Could not copy the log.", "bad"); } return; }
       case "open-logs": return void call("open_path", "logs");
       case "check-update": { const r = await call("check_update"); S.update = r && r.ok ? r : S.update; renderShell(); if (S.view === "settings") renderSettings(); if (r && r.ok && !r.newer) toast("You are on the latest version."); return; }

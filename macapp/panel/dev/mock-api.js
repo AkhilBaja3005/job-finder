@@ -39,7 +39,7 @@
 
   const mockJobs = empty ? [] : [
     { id: "12", role: "AI Engineer Intern", company: "Acme AI", level: "intern", years: "not stated", fit: 91, scored_by: "AI", match: "Core", closing: "2026-12-15", url: "https://example.com/jobs/12", approved: true },
-    { id: "13", role: "Machine Learning Intern", company: "DeepMind", level: "intern", years: "not stated", fit: 88, scored_by: "Keyword", match: "Core", closing: "2026-12-20", url: "https://example.com/jobs/13", approved: true },
+    { id: "13", role: "Machine Learning Intern", company: "DeepMind", level: "intern", years: "not stated", fit: 88, scored_by: "Keyword", scored_reason: "Gemini key rejected (401/403)", match: "Core", closing: "2026-12-20", url: "https://example.com/jobs/13", approved: true },
     { id: "14", role: "Applied Scientist Intern", company: "Cohere", level: "intern", years: "0-1", fit: 84, scored_by: "AI", match: "Core", closing: "2026-12-10", url: "https://example.com/jobs/14", approved: true },
     { id: "15", role: "Data Science Summer Intern", company: "Revolut", level: "intern", years: "not stated", fit: 79, scored_by: "Keyword", match: "Related", closing: "2027-01-05", url: "https://example.com/jobs/15", approved: true },
     { id: "16", role: "AI Safety Research Intern", company: "Faculty", level: "intern", years: "not stated", fit: 82, scored_by: "AI", match: "Core", closing: "2026-12-18", url: "https://example.com/jobs/16", approved: false },
@@ -182,6 +182,29 @@ Applied AI/ML engineer with 3+ years of experience building production GenAI and
       return { ...state, running, session, boards: { ready: true, updated: "2026-11-28", indexing: false, done: 0, total: 0 }, update: { available: false, latest: "", url: "https://github.com/AkhilBaja3005/job-finder/releases" }, saved_answers_count: savedAnswers.length };
     },
     next_step: async () => computeNextStep(),
+    preflight: async () => {
+      await wait(120);
+      const g = q.has("deadkey") ? ["bad", "Every Gemini key was rejected (401/403). Jobs are scored by keyword only; replace the key in Settings."] : q.has("nokey") ? ["warn", "No Gemini key is set, so jobs are scored by keyword only."] : ["ok", "1 live key(s)"];
+      const wait429 = q.has("cooldown") ? 45 : 0;
+      const items = [
+        { id: "gemini", label: "Gemini key", level: g[0], detail: g[1] },
+        { id: "linkedin", label: "LinkedIn rate limit", level: wait429 ? "warn" : "ok", detail: wait429 ? "LinkedIn asked us to slow down. Searches resume in about " + wait429 + "s." : "No cool-down active." },
+        { id: "chrome", label: "Chrome logins", level: "warn", detail: "No saved sign-ins found in the scan browser. Sites that need a login (LinkedIn, Workday) may return fewer jobs." },
+        { id: "tabs", label: "Tab limit", level: "ok", detail: "A fresh Chrome window starts after 40 tabs (JOB_FINDER_MAX_TABS)." },
+        { id: "disk", label: "Free disk space", level: "ok", detail: "48.2 GB free." },
+      ];
+      return { ok: true, items, worst: items.some((i) => i.level === "bad") ? "bad" : items.some((i) => i.level === "warn") ? "warn" : "ok" };
+    },
+    list_dropped: async () => {
+      await wait(80);
+      const dropped = [
+        { title: "Senior ML Engineer", company: "Acme", source: "LinkedIn", stage: "topic/level filter", why: "senior title", reason: "level" },
+        { title: "Marketing Intern", company: "Brandly", source: "Indeed", stage: "topic/level filter", why: "off topic", reason: "off_topic" },
+        { title: "AI Engineer Intern", company: "Acme AI", source: "Reed", stage: "already tracked", why: "already in your tracker", reason: "duplicate" },
+        { title: "Data Intern", company: "OldCo", source: "LinkedIn", stage: "closed", why: "closing date 2026-11-01 has passed", reason: "closed" },
+      ];
+      return { ok: true, counts: { level: 1, off_topic: 1, duplicate: 1, closed: 1 }, labels: { level: "Wrong level", off_topic: "Off topic", duplicate: "Duplicate", closed: "Closed", other: "Other" }, dropped, saved: "2026-12-01 10:00:00" };
+    },
     list_searches: async () => ({ ok: true, current: currentSearch, searches: searches.slice() }),
     list_jobs: async (search) => {
       await wait(100);
@@ -396,6 +419,7 @@ Applied AI/ML engineer with 3+ years of experience building production GenAI and
       const doneApply = !running && activeTask === "apply";
       return {
         lines, next: lineIndex, running, exit_code: running ? null : 0, title: activeTask || "scan",
+        health: { linkedin_wait: running && q.has("cooldown") ? 45 : 0, gemini: q.has("deadkey") ? { status: "dead", reason: "Every Gemini key was rejected (401/403). Jobs are scored by keyword only; replace the key in Settings." } : q.has("nokey") ? { status: "missing", reason: "No Gemini key is set, so jobs are scored by keyword only." } : { status: "ok", reason: "" } },
         counts: {
           found: activeTask === "prepare" ? 1 : activeTask === "apply" ? applyTargets.length || 1 : 12,
           position: Math.min(12, count(/^\[\d+\//gm) + (activeTask === "prepare" && !running ? 1 : 0)),

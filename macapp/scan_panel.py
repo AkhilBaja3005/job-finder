@@ -290,6 +290,80 @@ def key_status(ws: Path) -> Dict[str, Dict[str, Any]]:
     return status
 
 
+def _health_env(ws: Path):
+    prev = os.environ.get("JOB_FINDER_ROOT")
+    os.environ["JOB_FINDER_ROOT"] = str(ws)
+    return prev
+
+
+def live_health(ws: Path, running: bool = False) -> Dict[str, Any]:
+    """What the scan process learned: seconds left of the LinkedIn 429 cool-down and the Gemini key state (cheap file read)."""
+    prev = _health_env(ws)
+    try:
+        from services import scan_health
+        gem = scan_health.gemini_state(
+            [part.strip() for k, val in read_env(ws).items() if k.startswith("GEMINI_API_KEY") for part in val.split(",") if part.strip()],
+            saved_dead=scan_health.read_health().get("gemini_dead") or [])
+        return {"linkedin_wait": scan_health.linkedin_remaining() if running else 0, "gemini": gem}
+    except Exception:
+        return {"linkedin_wait": 0, "gemini": {"status": "ok", "reason": "", "live": 0, "dead": 0}}
+    finally:
+        if prev is None:
+            os.environ.pop("JOB_FINDER_ROOT", None)
+        else:
+            os.environ["JOB_FINDER_ROOT"] = prev
+
+
+def preflight_report(ws: Path, chrome_running: bool = False) -> Dict[str, Any]:
+    """Pre-scan checks: Chrome sign-ins, Gemini key, LinkedIn cool-down, tab limit, free disk. Informs only, blocks nothing.
+    Each item is {id, label, level: ok|warn|bad, detail}."""
+    items: List[Dict[str, str]] = []
+
+    def add(id_: str, label: str, level: str, detail: str) -> None:
+        items.append({"id": id_, "label": label, "level": level, "detail": detail})
+
+    health = live_health(ws, True)
+    gem = health["gemini"]
+    add("gemini", "Gemini key", "ok" if gem["status"] == "ok" else "bad" if gem["status"] == "dead" else "warn",
+        f"{gem['live']} live key(s)" + (f", {gem['dead']} rejected" if gem.get("dead") else "") if gem["status"] == "ok" else gem["reason"])
+    wait = health["linkedin_wait"]
+    add("linkedin", "LinkedIn rate limit", "warn" if wait else "ok",
+        f"LinkedIn asked us to slow down. Searches resume in about {wait}s." if wait else "No cool-down active.")
+    logins = chrome_logins(ws)
+    add("chrome", "Chrome logins", "ok" if logins["signed_in"] else "warn", logins["detail"])
+    try:
+        tabs = int(os.getenv("JOB_FINDER_MAX_TABS", "40"))
+    except ValueError:
+        tabs = 40
+    add("tabs", "Tab limit", "ok", f"A fresh Chrome window starts after {tabs} tabs (JOB_FINDER_MAX_TABS).")
+    free = free_disk_mb(ws)
+    add("disk", "Free disk space", "ok" if free is None or free >= 2048 else "warn" if free >= 500 else "bad",
+        "Unknown." if free is None else f"{free / 1024:.1f} GB free." if free >= 1024 else f"{free} MB free.")
+    return {"ok": True, "items": items, "worst": "bad" if any(i["level"] == "bad" for i in items) else "warn" if any(i["level"] == "warn" for i in items) else "ok"}
+
+
+def free_disk_mb(path: Path) -> Optional[int]:
+    try:
+        from services import scan_health
+        return scan_health.free_disk_mb(str(path))
+    except Exception:
+        return None
+
+
+def chrome_logins(ws: Path) -> Dict[str, Any]:
+    """Whether the scan's Chrome profile has any saved sign-ins (a Cookies file with content). Only looks at file size."""
+    session = Path("user_data") / "browser_use_chrome_session"      # backend/services/browser_use_agent._chrome_profile_dir(0)
+    candidates = [Path(__file__).resolve().parent.parent / "backend" / session, ws / "backend" / session, ws / session]
+    for base in candidates:
+        for cookies in (base / "Default" / "Cookies", base / "Default" / "Network" / "Cookies"):
+            try:
+                if cookies.is_file() and cookies.stat().st_size > 20000:
+                    return {"signed_in": True, "detail": "The scan browser has saved sign-ins."}
+            except OSError:
+                pass
+    return {"signed_in": False, "detail": "No saved sign-ins found in the scan browser. Sites that need a login (LinkedIn, Workday) may return fewer jobs."}
+
+
 def portal_password_status(ws: Path) -> Dict[str, Any]:
     value = read_env(ws).get("PORTALS_PASSWORD", "")
     return {"set": bool(value), "hint": value[-4:] if len(value) > 8 else ""}
@@ -587,6 +661,16 @@ PROFILE_FIELDS = (
     ("search_preferences", "target_roles", "Roles to search", "What the scan looks for. You can also set it on the Run page.", True),
     ("search_preferences", "target_locations", "Locations to search", "Where the scan looks.", True),
 )
+
+
+def scored_reason(row: Dict[str, Any]) -> str:
+    """Why a row was scored by keyword (or estimated) instead of AI, read from its Notes; "" for AI-scored rows."""
+    if str(row.get("Scored By") or "") == "AI":
+        return ""
+    m = re.search(r"keyword engine \((.+)\)\s*$", str(row.get("Notes") or ""))
+    if m:
+        return m.group(1)
+    return "listing only, no job description" if str(row.get("Scored By") or "") == "Listing estimate" else ""
 
 
 def _filled(value: Any) -> bool:
@@ -1542,6 +1626,7 @@ class Api:
 
     def poll(self, offset: int = 0) -> Dict[str, Any]:
         result = self._runner.poll(int(offset))
+        result["health"] = live_health(workspace_dir(), result.get("running", False))
         if not result["running"] and result.get("title") == "apply":
             ws = workspace_dir()
             candidates = [ws / "applications_tracker" / "apply_run_audit.jsonl"]
@@ -1626,6 +1711,7 @@ class Api:
             "years": str(r.get("Years Exp") or "not stated") or "not stated",
             "fit": fit,
             "scored_by": str(r.get("Scored By") or ""),
+            "scored_reason": scored_reason(r),
             "match": str(r.get("Match") or ""),
             "closing": str(r.get("Closing Date") or "").replace(" 00:00:00", ""),
             "url": str(r.get("Job URL") or ""),
@@ -1692,6 +1778,20 @@ class Api:
                     "updated": str(meta.get("updated") or meta.get("created") or "")[:10],
                 })
             return {"ok": True, "current": cur or (items[0]["name"] if items else ""), "searches": items}
+
+    def preflight(self) -> Dict[str, Any]:
+        """Pre-scan health: informs, never blocks."""
+        return preflight_report(workspace_dir(), self._runner.running)
+
+    def list_dropped(self, search: Optional[str] = None) -> Dict[str, Any]:
+        """Jobs the last scan of this search dropped, with the reason, plus counts by reason."""
+        ws = workspace_dir()
+        with self._ws_env(ws):
+            from services import searches, scan_health
+            s = searches.resolve_current(known_search(search))
+            data = scan_health.load_dropped(s.folder)
+            return {"ok": True, "counts": data.get("counts") or {}, "labels": scan_health.REASON_LABELS,
+                    "dropped": data.get("dropped") or [], "saved": data.get("saved") or ""}
 
     def list_jobs(self, search: Optional[str] = None) -> Dict[str, Any]:
         ws = workspace_dir()

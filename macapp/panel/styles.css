@@ -441,3 +441,12 @@ td.num { white-space: nowrap; }
 .stack.fill-page > .cols.fill { flex: 1 1 auto; min-height: 420px; }
 .stack.fill-page > .cols.fill > .card { min-height: 0; }
 @media (max-width: 1060px) { .stack.fill-page > .cols.fill { flex: none; min-height: 0; } }
+
+/* ── Scan health: banners, pre-scan check, funnel, dropped jobs ─────────────── */
+.banner { padding: 10px 14px; border-radius: var(--r-md); background: var(--accent-soft); font-size: 12.5px; }
+.banner.warn { background: var(--warn-soft); color: var(--text); } .banner.bad { background: rgba(220, 38, 38, 0.08); border: .5px solid rgba(220, 38, 38, 0.35); }
+.preflight { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 6px; font-size: 12.5px; }
+.preflight .pf .dot { display: inline-block; margin-right: 8px; background: var(--warn); } .preflight .pf.bad .dot { background: #dc2626; } .preflight .pf .dot.good { background: var(--good); }
+.funnel-line { margin: 8px 0; font-size: 12.5px; color: var(--text-2, var(--text)); }
+.why-kw { margin-top: 2px; font-size: 11px; color: var(--warn); }
+.dropped-card { border-bottom: .5px solid var(--border, rgba(128,128,128,.25)); font-size: 12.5px; }

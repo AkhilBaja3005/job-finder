@@ -130,6 +130,30 @@ _ats_grounding_quota_exhausted = False
 _DEAD_GEMINI_KEYS: set = set()
 
 
+def _share_health(fn: str, *args) -> None:
+    """Tell the desktop panel (a different process) about a dead key or a cool-down. Never raises."""
+    try:
+        try:
+            from services import scan_health
+        except ImportError:
+            from backend.services import scan_health
+        getattr(scan_health, fn)(*args)
+    except Exception:
+        pass
+
+
+def gemini_health() -> dict:
+    """{status: ok|missing|dead, reason, live, dead} for the Gemini keys, counting keys this process found dead."""
+    try:
+        from services import scan_health
+        from services.gemini_client import get_gemini_api_keys
+    except ImportError:
+        from backend.services import scan_health
+        from backend.services.gemini_client import get_gemini_api_keys
+    keys = get_gemini_api_keys() or [os.getenv("GEMINI_API_KEY", "")]
+    return scan_health.gemini_state(keys, dead_now=_DEAD_GEMINI_KEYS)
+
+
 def _is_dead_key_error(err_text: str) -> bool:
     e = (err_text or "").lower()
     return any(t in e for t in ("401", "unauthenticated", "403", "permission_denied", "api key not valid",
@@ -236,6 +260,7 @@ Do not wrap in explanatory text. Only return the JSON array."""
                     if _is_dead_key_error(err_str):
                         # Deleted service account / invalid key: it will fail every query, so stop using it and try the next one.
                         _DEAD_GEMINI_KEYS.add(key_candidate)
+                        _share_health("note_gemini_dead", key_candidate)
                         key_hint = f"...{key_candidate[-4:]}" if len(key_candidate) >= 6 else "key"
                         print(f"[Direct ATS Search] API key {key_hint} was rejected (401/403: deleted, disabled or invalid). Not using it again this run; check GEMINI_API_KEY.")
                         all_429 = False
@@ -376,6 +401,22 @@ def _linkedin_cool_down(seconds: float) -> None:
     import time as _time
     with _linkedin_lock:
         _linkedin_block_until = max(_linkedin_block_until, _time.monotonic() + seconds)
+    _share_health("note_linkedin_cool_down", seconds)
+
+
+def linkedin_cool_down_remaining() -> int:
+    """Whole seconds left of the shared LinkedIn 429 cool-down (this process's, or the one a scan process saved)."""
+    import time as _time
+    with _linkedin_lock:
+        local = max(0.0, _linkedin_block_until - _time.monotonic())
+    try:
+        try:
+            from services import scan_health
+        except ImportError:
+            from backend.services import scan_health
+        return max(int(round(local)), scan_health.linkedin_remaining())
+    except Exception:
+        return int(round(local))
 
 
 def _linkedin_get(url: str, headers: dict, attempts: int = 5) -> str:
