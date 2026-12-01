@@ -419,3 +419,18 @@ td.num { white-space: nowrap; }
 .app.side-hidden .side-toggle { margin-left: 0; }
 .theme-seg { display: flex; width: 240px; }
 .theme-seg button { flex: 1 1 0; height: 28px; }
+
+/* Add a job link (Search page) */
+.add-link { display: flex; flex-direction: column; gap: 10px; }
+.add-link .al-head { display: flex; flex-direction: column; gap: 2px; }
+.add-link .al-head h2 { margin: 0; font-size: 14px; }
+.add-link .al-form { display: flex; gap: 10px; align-items: stretch; }
+.add-link .al-form textarea { flex: 1; resize: vertical; min-height: 38px; font-family: inherit; }
+.add-link .al-form .btn { min-width: 84px; }
+.add-link .al-results { display: flex; flex-direction: column; gap: 4px; }
+.add-link .al-row { display: grid; grid-template-columns: 96px minmax(0,1fr) minmax(0,1fr); gap: 10px; align-items: center; font-size: 12.5px; padding: 6px 0; border-top: 1px solid var(--border, rgba(128,128,128,.2)); }
+.add-link .al-tag { font-weight: 600; }
+.add-link .al-row.added .al-tag { color: var(--good, #16a34a); }
+.add-link .al-row.error .al-tag { color: var(--bad, #dc2626); }
+.add-link .al-row.duplicate .al-tag { color: var(--text-3); }
+.add-link .al-url { color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
