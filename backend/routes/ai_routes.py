@@ -21,6 +21,7 @@ from services.session_store import (
     _user_output_paths,
     _ensure_resume_cls,
     get_session_data,
+    set_session_data,
     LLMClientLogQueue,
     _stream_task_logs,
     _drain_remaining_logs
@@ -233,6 +234,29 @@ class GeneratePromptQueryRequest(BaseModel):
 # ─────────────────────────────────────────────────────────────────────────────
 # AI Analysis & Tailoring Endpoints
 # ─────────────────────────────────────────────────────────────────────────────
+class ConfirmExperienceRequest(BaseModel):
+    skill: str
+    evidence: str
+
+
+@router.post("/confirm_experience")
+async def confirm_experience(request: ConfirmExperienceRequest, http_request: Request, authorization: Optional[str] = Header(None)):
+    """"I have this": the candidate says they do have a skill the resume does not show, and where they used it. Kept on their
+    profile as their own evidence; the next analysis and CV can then list the skill. Nothing is added without this call."""
+    token = authorization.split(" ")[1] if authorization and authorization.startswith("Bearer ") else None
+    _check_rate_limit(http_request, "confirm_experience", max_requests=30, window_seconds=60, token=token)
+    session = get_session_data(token)
+    data = session.get("data")
+    if not isinstance(data, dict) or not data:
+        raise HTTPException(status_code=400, detail="Please upload a resume first or sync your profile from the web app.")
+    from services import cv_master
+    ok, error, items = cv_master.add_confirmed_experience(data, request.skill, request.evidence)
+    if not ok:
+        raise HTTPException(status_code=400, detail=error)
+    set_session_data(token, data, session.get("path") or "")
+    return {"ok": True, "confirmed_experience": items}
+
+
 @router.post("/analyze_job")
 async def analyze_job(request: JobAnalysisRequest, http_request: Request, authorization: Optional[str] = Header(None), x_gemini_api_key: Optional[str] = Header(None)):
     token = authorization.split(" ")[1] if authorization and authorization.startswith("Bearer ") else None

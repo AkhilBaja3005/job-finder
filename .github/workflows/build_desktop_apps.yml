@@ -106,6 +106,8 @@ jobs:
         run: macapp/build_mac.sh
 
       - name: Smoke test the built app
+        # The window self-test once hung for 25+ minutes on the Intel runner; fail fast instead of holding the release.
+        timeout-minutes: 10
         run: |
           export JOB_FINDER_APP_HOME="$RUNNER_TEMP/jf-home"
           export JOB_FINDER_SKIP_BROWSER_INSTALL=1
@@ -158,6 +160,7 @@ jobs:
         run: macapp\build_windows.ps1
 
       - name: Smoke test the built app
+        timeout-minutes: 10
         shell: pwsh
         run: |
           $env:JOB_FINDER_APP_HOME = Join-Path $env:RUNNER_TEMP "jf-home"

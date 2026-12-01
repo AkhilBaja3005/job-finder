@@ -159,7 +159,9 @@ def test_greenhouse_cover_letter_instruction_in_task_prompt():
     )
     assert "GREENHOUSE \"TYPE COVER LETTER\" MANDATORY ACTION" in prompt
     assert "Type Cover Letter" in prompt
-    assert "tailored, compelling 3-paragraph cover letter" in prompt
+    # The prompt no longer tells the agent to invent a long letter: it uses a saved one, or writes a SHORT plain note from profile facts.
+    assert "tailored, compelling 3-paragraph cover letter" not in prompt
+    assert "profile_answer" in prompt and "SHORT plain" in prompt
 
 
 def test_rotate_chrome_instance_reuses_chrome_with_room():
@@ -179,11 +181,47 @@ def test_rotate_chrome_instance_starts_new_chrome_when_full():
         return counts.get(int(cdp_url.rsplit(":", 1)[1]))
     with patch.object(bua, "_count_page_tabs", side_effect=fake_count), \
          patch.object(bua, "_seed_chrome_profile") as mock_seed, \
+         patch.object(bua, "_copy_cookies_via_cdp", return_value=42) as mock_cookies, \
          patch.object(bua, "ensure_persistent_browser", return_value="http://127.0.0.1:9224") as mock_launch:
         url = bua.rotate_chrome_instance(max_tabs=30)
     assert url == "http://127.0.0.1:9224"
     assert mock_launch.call_args.kwargs["port"] == bua.CDP_PORT + 1
     mock_seed.assert_called_once()
+    # Session cookies (Google, LinkedIn) are copied from the running first Chrome, so the new window is signed in too.
+    mock_cookies.assert_called_once_with(f"http://127.0.0.1:{bua.CDP_PORT}", "http://127.0.0.1:9224")
+
+
+def test_copying_logins_never_raises_when_no_chrome_is_listening():
+    from services import browser_use_agent as bua
+    assert bua._copy_cookies_via_cdp("http://127.0.0.1:1", "http://127.0.0.1:2") == 0
+
+
+def test_copying_logins_moves_every_cookie_between_the_two_chromes():
+    from services import browser_use_agent as bua
+    cookies = [{"name": "sid", "value": "x", "domain": ".linkedin.com", "path": "/"}]
+
+    class Ctx:
+        def __init__(self, c): self.c, self.added = c, None
+        def cookies(self): return self.c
+        def add_cookies(self, c): self.added = c
+
+    src, dst = Ctx(cookies), Ctx([])
+
+    class Browser:
+        def __init__(self, ctx): self.contexts = [ctx]
+
+    class Chromium:
+        def connect_over_cdp(self, url, timeout=0): return Browser(src if url.endswith(":9223") else dst)
+
+    class PW:
+        chromium = Chromium()
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    import playwright.sync_api as sa
+    with patch.object(sa, "sync_playwright", lambda: PW()):
+        assert bua._copy_cookies_via_cdp("http://127.0.0.1:9223", "http://127.0.0.1:9224") == 1
+    assert dst.added == cookies
 
 
 def test_open_new_chrome_window_does_not_crash_inside_running_loop():

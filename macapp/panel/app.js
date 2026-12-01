@@ -335,6 +335,36 @@
       (rows ? '<div class="al-results">' + rows + "</div>" : "") + "</section>";
   }
 
+  // The part of the LaTeX editor that changes while you type (warnings, size, preview): redrawn on its own so the cursor stays put.
+  function latexOutHtml(lt) {
+    return (lt.live ? '<p class="help" role="status">Updating preview…</p>' : "") +
+      (lt.warnings && lt.warnings.length ? '<div class="banner warn" role="status"><strong>Check these before you apply:</strong><ul>' + lt.warnings.map((w) => "<li>" + esc(w) + "</li>").join("") + "</ul></div>" : "") +
+      (lt.meta ? '<p class="help">' + esc(lt.meta) + "</p>" : "") +
+      (lt.pages && lt.pages.length ? '<div class="latex-preview">' + lt.pages.map((src, i) => '<img alt="CV page ' + (i + 1) + '" src="' + src + '">').join("") + "</div>" : "");
+  }
+  let latexTimer = null, latexSeq = 0;
+  function scheduleLatexPreview(id) {
+    clearTimeout(latexTimer);
+    latexTimer = setTimeout(async () => {
+      const ta = $("#cv-tex"); const lt = S.docs.latex;
+      if (!ta || !lt || lt.id !== id || lt.busy || lt.available === false) return;
+      const seq = ++latexSeq, tex = ta.value;
+      S.docs.latex = { ...lt, tex, live: true, error: "" };
+      const out = $("#latex-out"); if (out) out.innerHTML = latexOutHtml(S.docs.latex);
+      const r = await call("compile_pack_latex", id, tex);
+      if (seq !== latexSeq || !S.docs.latex || S.docs.latex.id !== id) return;          // a newer edit is already compiling
+      const cur = $("#cv-tex"); const now = cur ? cur.value : tex;
+      if (r && r.ok) {
+        S.docs.latex = { ...S.docs.latex, tex: now, live: false, error: "", pages: r.pages || [], warnings: r.warnings || [],
+          meta: r.page_count + (r.page_count === 1 ? " page" : " pages") + (r.fill != null ? ", " + Math.round(r.fill * 100) + "% full" : "") };
+      } else {
+        S.docs.latex = { ...S.docs.latex, tex: now, live: false, meta: "Could not compile yet: " + ((r && r.error) || "check the LaTeX.") };
+      }
+      const o2 = $("#latex-out"); if (o2) o2.innerHTML = latexOutHtml(S.docs.latex);
+      const use = document.querySelector('[data-act="latex-use"]'); if (use) use.disabled = !(S.docs.latex.pages && S.docs.latex.pages.length);
+    }, 1500);
+  }
+
   function renderSearch() {
     const f = S.form;
     const savedChips = S.searches.length
@@ -812,9 +842,7 @@
                 (lt.in_use ? '<button class="btn" data-act="latex-use-standard" data-id="' + esc(sel.id) + '">Use the standard CV again</button>' : "") +
                 '<button class="btn quiet" data-act="latex-reset" data-id="' + esc(sel.id) + '">Reset to generated</button>' +
                 (lt.in_use ? '<span class="badge">Used for applications</span>' : "") + "</div>" +
-              (lt.warnings && lt.warnings.length ? '<div class="banner warn" role="status"><strong>Check these before you apply:</strong><ul>' + lt.warnings.map((w) => "<li>" + esc(w) + "</li>").join("") + "</ul></div>" : "") +
-              (lt.meta ? '<p class="help">' + esc(lt.meta) + "</p>" : "") +
-              (lt.pages && lt.pages.length ? '<div class="latex-preview">' + lt.pages.map((src, i) => '<img alt="CV page ' + (i + 1) + '" src="' + src + '">').join("") + "</div>" : "")) +
+              '<div id="latex-out">' + latexOutHtml(lt) + "</div>") +
           "</div></details>";
         content = '<div class="doc-path" style="display:flex;align-items:center;justify-content:space-between;gap:10px"><span>' + esc(doc.cv_pdf || "No cv.pdf path") + '</span>' +
           '<button class="btn primary" data-open-pack="' + esc(sel.id) + ':cv" style="flex:none">' + icon("external") + "Open CV PDF</button></div>" +
@@ -1480,7 +1508,7 @@
         S.docs.latex = { ...prev, id: d.id, tex, busy: true, error: "" }; renderDocuments();
         const r = await call("compile_pack_latex", d.id, tex);
         if (r && r.ok) {
-          S.docs.latex = { ...prev, id: d.id, tex, busy: false, error: "", pages: r.pages || [], warnings: r.warnings || [],
+          S.docs.latex = { ...prev, id: d.id, tex, busy: false, live: false, error: "", pages: r.pages || [], warnings: r.warnings || [],
             meta: r.page_count + (r.page_count === 1 ? " page" : " pages") + (r.fill != null ? ", " + Math.round(r.fill * 100) + "% full" : "") + (r.tightened ? ", spacing tightened to fit one page" : "") };
         } else {
           S.docs.latex = { ...prev, id: d.id, tex, busy: false, error: (r && r.error) || "Compile failed." };
@@ -1785,6 +1813,7 @@
     checkUpdate: () => { go("settings"); const b = document.querySelector('[data-act="check-update"]'); if (b) b.click(); },
   };
   /* ── Zoom: Ctrl or Cmd with + - 0, or Ctrl/Cmd with the mouse wheel. Remembered between runs. ── */
+  document.addEventListener("input", (e) => { if (e.target && e.target.id === "cv-tex" && S.docs.latex) scheduleLatexPreview(S.docs.latex.id); });
   document.addEventListener("click", (e) => { const t = e.target.closest("[data-theme-set]"); if (t) { localStorage.setItem("jf.theme", t.dataset.themeSet); applyTheme(); document.querySelectorAll("[data-theme-set]").forEach((b) => b.setAttribute("aria-pressed", String(b === t))); } });
 document.addEventListener("click", (e) => { document.querySelectorAll(".dh-more[open]").forEach((d) => { if (!d.contains(e.target) || e.target.closest(".dh-menu button")) d.removeAttribute("open"); }); });
 const ZOOM_STEPS = [0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];

@@ -228,6 +228,23 @@ def confirmed_experience(candidate: Dict[str, Any]) -> List[Dict[str, str]]:
     return out
 
 
+def add_confirmed_experience(candidate: Dict[str, Any], skill: str, evidence: str, group: str = "") -> Tuple[bool, str, List[Dict[str, Any]]]:
+    """Record "I do have this skill, and here is where I used it" on `candidate` (in place). Returns (ok, error, items).
+    Shared by the desktop app and the website, so both enforce the same rules."""
+    from datetime import date
+    skill, evidence, group = str(skill or "").strip(), str(evidence or "").strip(), str(group or "").strip()
+    if not (2 <= len(skill) <= 60) or "\n" in skill:
+        return False, "Write the skill as a short name, for example Swift.", []
+    if len(evidence) < 20:
+        return False, "Say in a sentence where you used it (at least 20 characters). It is kept as your own evidence.", []
+    if len(evidence) > 500 or len(group) > 60:
+        return False, "Keep the sentence under 500 characters.", []
+    items = [i for i in candidate.get("confirmed_experience") or [] if str(i.get("skill", "")).lower() != skill.lower()]
+    items.append({"skill": skill, "evidence": evidence, "group": group, "confirmed_on": date.today().isoformat()})
+    candidate["confirmed_experience"] = items
+    return True, "", items
+
+
 def confirmed_evidence_text(master: Dict[str, Any]) -> str:
     """The candidate's own sentences, for checking claims against; never printed on the CV."""
     return "\n".join(f"{c['skill']}: {c['evidence']}" for c in master.get("confirmed_experience") or [])

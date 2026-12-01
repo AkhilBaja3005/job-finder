@@ -10,6 +10,7 @@ examples:
   job-finder scan quantum computing internships     say what you want in plain words
   job-finder scan --topic "agentic AI, applied AI" --level intern
   job-finder scan --role "AI Intern"     exact search string, no topic filtering
+  job-finder add <url> [<url> ...]       add jobs from pasted links (scored, saved as New)
   job-finder apply --dry-run --limit 3   fill (never submit) the top 3 open rows of the tracker
   job-finder apply --submit --ids 4,7    submit applications for tracker rows 4 and 7
   job-finder status                      configuration and master resume overview
@@ -114,6 +115,16 @@ def build_parser(version: str) -> argparse.ArgumentParser:
     apply_parser.add_argument("--model", type=str, default="gemini-3.5-flash-lite", help="LLM model to use (default: gemini-3.5-flash-lite)")
     apply_parser.add_argument("--headless", action="store_true", help="Run browser automation headlessly without GUI")
     apply_parser.add_argument("--resume", type=str, default=None, help="Path to resume PDF to upload (default: auto-detected master resume)")
+
+    # 2a. Add subcommand: pasted job links -> scanned_jobs.xlsx
+    add_parser = subparsers.add_parser(
+        "add",
+        help="Add jobs from pasted posting links: each is read, scored and saved as New (does not apply)",
+    )
+    add_parser.add_argument("urls", nargs="*", help="One or more job posting links")
+    add_parser.add_argument("--file", type=str, default=None, help="A text file with one link per line")
+    add_parser.add_argument("--search", type=str, default=None, help="Add into this saved search (default: the current one)")
+    add_parser.add_argument("--approve", action="store_true", help="Also approve the added jobs, so they skip Review")
 
     # 2b. Approve subcommand: scanned_jobs.xlsx -> approved_jobs.xlsx
     approve_parser = subparsers.add_parser(
