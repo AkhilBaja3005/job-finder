@@ -304,11 +304,33 @@ def read_cover_letter(folder: Optional[str]) -> Dict[str, Optional[str]]:
 
 
 # ─── the builder ──────────────────────────────────────────────────────────────
+def _pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True            # exists, owned by someone else
+    except OSError:
+        return True            # cannot tell (e.g. Windows): keep the lock rather than risk two runs on one pack
+    return True
+
+
 def _remove_stale_lock(folder: str, max_age_seconds: int = 900) -> None:
-    """A lock left behind by a crashed run must not block this pack forever."""
+    """A lock left behind by a crashed or stopped run must not block this pack: it goes when its owner process is gone
+    (a run you stopped leaves its lock for the next 15 minutes otherwise) or when it is older than 15 minutes."""
     lock = os.path.join(folder, ".tailor.lock")
     try:
-        if os.path.isfile(lock) and time.time() - os.path.getmtime(lock) > max_age_seconds:
+        if not os.path.isfile(lock):
+            return
+        try:
+            pid = int(open(lock, encoding="ascii").read().strip() or 0)
+        except (OSError, ValueError):
+            pid = -1
+        owner_gone = pid != os.getpid() and not _pid_alive(pid)
+        if owner_gone or time.time() - os.path.getmtime(lock) > max_age_seconds:
             os.remove(lock)
     except OSError:
         pass

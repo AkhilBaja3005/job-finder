@@ -63,3 +63,15 @@ def test_generic_intern_title_is_rescued_by_a_topical_description():
     assert ok and "description" in why
     assert spec.matches("Credit Analyst Intern", "Credit risk and loans. " * 30)[0] is False   # unrelated stays out
     assert spec.matches("Senior AI Engineer", jd)[0] is False                                  # level rules still win
+
+
+def test_save_search_creates_a_name_that_does_not_exist_yet(tmp_path, monkeypatch):
+    """Logged crash: Api.save_search failed: KeyError "No search called 'Intern'" when that name was typed or left over."""
+    monkeypatch.setattr(panel, "GATE_ENABLED", False)
+    monkeypatch.setattr(panel, "workspace_dir", lambda: tmp_path)
+    monkeypatch.setenv("JOB_FINDER_ROOT", str(tmp_path))
+    api = panel.Api([sys.executable])
+    res = api.save_search({"search": "Intern", "topics": ["ai engineer"], "level": "intern", "location": "London"})
+    assert res["ok"] is True and res["search"] == "intern"
+    assert any(s["name"] == "intern" for s in api.list_searches()["searches"])
+    assert api.save_search({"search": "Ghost"})["ok"] is False          # nothing to create it from: a message, not a crash

@@ -196,7 +196,12 @@ Do not wrap in explanatory text. Only return the JSON array."""
         all_429 = True
         for search_model in ATS_SEARCH_MODELS:
             keys_429 = 0
-            for key_candidate in available_keys:
+            live_keys = [k for k in available_keys if k not in _DEAD_GEMINI_KEYS]
+            if not live_keys:
+                return []
+            for key_candidate in live_keys:
+                if key_candidate in _DEAD_GEMINI_KEYS:  # another thread just found it dead
+                    continue
                 if _ats_grounding_quota_exhausted:      # another query stream already found every key rate-limited
                     return []
                 client = genai.Client(api_key=key_candidate)
@@ -240,7 +245,7 @@ Do not wrap in explanatory text. Only return the JSON array."""
                     break
             if raw_text:
                 break
-            if keys_429 == len(available_keys):
+            if keys_429 and keys_429 == len([k for k in available_keys if k not in _DEAD_GEMINI_KEYS]):
                 # A 429 is a per-key quota, so a second model on the same keys would fail the same way.
                 break
         if not raw_text:

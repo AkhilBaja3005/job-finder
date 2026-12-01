@@ -1491,7 +1491,14 @@ class Api:
         with self._ws_env(ws):
             from services import searches
             if name:
-                s = searches.resolve_current(name)
+                try:
+                    s = searches.resolve_current(name)
+                except KeyError:
+                    # A name typed into "Add into existing search" (or left over from a deleted search) that does not exist yet:
+                    # Save search creates it, any other caller just has nothing to update.
+                    if not (create and topics):
+                        return ""
+                    s, _ = searches.get_or_create(searches.slug(name, 60), topics=topics, level=level, location=location)
             elif create and topics:
                 new_name = searches.slug(f"{topics[0]}-{level}", 60)
                 s, _ = searches.get_or_create(new_name, topics=topics, level=level, location=location)
