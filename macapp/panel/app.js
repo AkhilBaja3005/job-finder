@@ -79,7 +79,7 @@
         (ic ? '<div class="ic">' + icon(ic) + "</div>" : "") + '<h2 id="dlg-t">' + esc(title) + "</h2>" + body +
         '<div class="btns">' + (infoOnly ? "" : '<button class="btn" data-r="0">Cancel</button>') + '<button class="btn ' + (danger ? "danger" : "primary") + '" data-r="1">' + esc(confirm) + "</button></div></div>";
       const done = (v) => { if (v && collect) v = collect(wrap); document.removeEventListener("keydown", onKey, true); wrap.remove(); resolve(v); };
-      const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); done(false); } };
+      const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); done(false); } else if (e.key === "Tab") trapTab(e, wrap); };
       wrap.addEventListener("click", (e) => { const r = e.target.closest("[data-r]"); if (r) done(r.dataset.r === "1"); else if (e.target === wrap) done(false); });
       document.addEventListener("keydown", onKey, true);
       $("#overlay").appendChild(wrap);
@@ -376,7 +376,7 @@
 
     $("#view").innerHTML = head("Search", "Discover and score jobs into your search workbook." + usageNote(), '<span id="run-btn">' + scanButton() + "</span>") +
       nextBannerHtml() +
-      '<div class="scroll"><div class="stack wide fill-page">' + checklist() + profileCard() + addLinkCard() + '<div class="cols fill">' +
+      '<div class="scroll"><div class="stack wide fill-page">' + (onboardingHtml() || checklist()) + profileCard() + addLinkCard() + '<div class="cols fill">' +
       '<section class="card card-pad form" aria-label="Search settings">' +
         savedChips +
         '<div class="field"><label>Topics or roles</label>' + tagsInput("topics", f.topics, "Add a topic or role and press Return") + '<div class="help">Add one or more roles/topics. Every search gets its own Excel workbook.</div></div>' +
@@ -583,7 +583,7 @@
   }
   function sortTh(key, label) {
     const cur = S.review.sort.key === key, arrow = cur ? (S.review.sort.dir === "asc" ? " ▲" : " ▼") : "";
-    return '<th><button type="button" class="th-sort" data-rev-sort="' + key + '" aria-label="Sort by ' + label + '">' + label + arrow + "</button></th>";
+    return '<th scope="col" aria-sort="' + (cur ? (S.review.sort.dir === "asc" ? "ascending" : "descending") : "none") + '"><button type="button" class="th-sort" data-rev-sort="' + key + '" aria-label="Sort by ' + label + '">' + label + arrow + "</button></th>";
   }
 
   function renderReview() {
@@ -611,10 +611,12 @@
         platformSelectHtml() +
         '<div style="margin-left:auto;display:flex;gap:8px">' +
           '<button class="btn" data-act="export-jobs" title="Save this list as a CSV in Downloads">Export CSV</button>' +
+          '<button class="btn" data-act="bulk-approve" title="Approve every pending job on one platform and/or only Core matches">Bulk approve…</button>' +
           '<button class="btn" data-act="approve-selected"' + (rv.selected.size ? "" : " disabled") + ">Approve selected</button>" +
           '<button class="btn" data-act="revoke-selected"' + (rv.selected.size ? "" : " disabled") + ">Revoke selected</button>" +
         "</div>" +
       "</div>" +
+      bulkUndoHtml() +
       '<div id="rev-body"></div></section></div></div>';
     renderReviewBody();
   }
@@ -637,8 +639,8 @@
     }
     const allChecked = jobs.length > 0 && jobs.every((j) => rv.selected.has(j.id));
     body.innerHTML = '<div class="table-wrap"><table><thead><tr>' +
-      '<th class="chk-col"><input type="checkbox" id="rev-all"' + (allChecked ? " checked" : "") + ' aria-label="Select all"></th>' +
-      sortTh("company", "Job") + sortTh("platform", "Platform") + '<th>Match</th>' + sortTh("fit", "Fit") + sortTh("closing", "Closing") + '<th>Status</th><th aria-label="Actions"></th></tr></thead><tbody>' +
+      '<th scope="col" class="chk-col"><input type="checkbox" id="rev-all"' + (allChecked ? " checked" : "") + ' aria-label="Select all"></th>' +
+      sortTh("company", "Job") + sortTh("platform", "Platform") + '<th scope="col">Match</th>' + sortTh("fit", "Fit") + sortTh("closing", "Closing") + '<th scope="col">Status</th><th scope="col" aria-label="Actions"></th></tr></thead><tbody>' +
       jobs.map((j) => {
         const fit = Number(j.fit) || 0;
         const matchKind = /core/i.test(j.match) ? "accent" : "";
@@ -1129,7 +1131,7 @@
   async function onSignedIn() {
     hydrateForm(); go(S.view === "settings" ? "settings" : "search");
     call("check_update").then((x) => { if (x && x.ok) { S.update = x; renderShell(); } });
-    loadApps(true);
+    loadApps(true); showWhatsNew();
     const s = S.info; if (s && !(s.app_prefs || {}).tour_done) setTimeout(() => { if (!document.querySelector(".tour")) startTour(); }, 900);
   }
   function renderGate() {
@@ -1184,7 +1186,9 @@
         row("Job Finder " + esc(i.version), S.update && S.update.newer ? "Version " + esc(S.update.latest) + " is available." : S.update ? "You are up to date." : "Check for a newer version.", '<button class="btn" data-act="check-update">Check for updates</button>' + (S.update && S.update.newer ? '<button class="btn primary" data-url="' + esc(S.update.url) + '">Download</button>' : "")) +
         row("Guided tour", "A short walk through the staged workflow.", '<button class="btn" data-act="start-tour">Take the tour</button>') +
         row("Report a problem", "Copies a short report (version, settings, recent log; keys and your folder path are removed) and opens an email to hello@job-finder.space. Nothing is sent until you press send.", '<button class="btn" data-act="report">Report…</button>') +
-        row("Log files", "For troubleshooting. Each run is saved separately.", '<button class="btn" data-act="open-logs">Open</button>') +
+        row("Log files", "For troubleshooting. Each run is saved separately.", '<button class="btn" data-act="open-logs">Open</button><button class="btn" data-act="view-logs">View…</button>') +
+        row("Diagnostics", "Saves one text file in Downloads (version, settings summary, recent logs) and copies it. Keys, tokens and your folder path are removed. Nothing is sent.", '<button class="btn" data-act="copy-diag">Copy diagnostics</button>') +
+        row("Keyboard shortcuts", "Press ? anywhere for the list.", '<button class="btn" data-act="show-shortcuts">Show</button>') +
       "</section></div></div>";
   }
   function keyEditor(id) {
@@ -1861,6 +1865,7 @@
     renderShell(); go("search");
     window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme); applyTheme(); initSidebar();
     const s = await refreshInfo(); if (!s || !s.workspace) return;
+    restoreWindowPrefs(s);
     renderShell();
     if (s.session && s.session.signing_in) watchSignIn();
     if (!(s.session && s.session.signed_in)) return;
@@ -1869,6 +1874,148 @@
     onSignedIn();
   }
 
+  /* ── App polish: saved window prefs, what's new, first-run checklist, logs, bulk approve, shortcuts ── */
+  let prefsTimer = null;
+  function saveWindowPrefs() { clearTimeout(prefsTimer); prefsTimer = setTimeout(() => call("save_window_prefs", { theme: themePref(), zoom: zoomLevel }, "main"), 250); }
+  function restoreWindowPrefs(info) {
+    const wp = (info && info.window_prefs) || {};
+    if (!wp.theme && !wp.zoom) { saveWindowPrefs(); return; }   // nothing saved yet: keep this window's own choice and store it
+    if (wp.theme) { try { localStorage.setItem("jf.theme", wp.theme); } catch (_) {} applyTheme(); }
+    if (wp.zoom && ZOOM_STEPS.includes(wp.zoom)) applyZoom(wp.zoom, false);
+  }
+  function trapTab(e, root) {
+    const f = $all('button:not([disabled]), input:not([disabled]), select, textarea, a[href], [tabindex]:not([tabindex="-1"])', root).filter((x) => x.offsetParent !== null);
+    if (!f.length) return;
+    const first = f[0], last = f[f.length - 1];
+    if (e.shiftKey && (document.activeElement === first || !root.contains(document.activeElement))) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  }
+  function overlayDialog(title, bodyHtml, extraClass) {
+    const wrap = document.createElement("div"); wrap.className = "scrim";
+    wrap.innerHTML = '<div class="dialog ' + (extraClass || "") + '" role="dialog" aria-modal="true" aria-labelledby="ov-t"><h2 id="ov-t">' + esc(title) + "</h2>" + bodyHtml +
+      '<div class="btns"><button class="btn primary" data-ov-close>Close</button></div></div>';
+    const opener = document.activeElement;
+    const close = () => { document.removeEventListener("keydown", onKey, true); wrap.remove(); if (opener && opener.focus) opener.focus(); };
+    const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); close(); } else if (e.key === "Tab") trapTab(e, wrap); };
+    wrap.addEventListener("click", (e) => { if (e.target === wrap || e.target.closest("[data-ov-close]")) close(); });
+    document.addEventListener("keydown", onKey, true);
+    $("#overlay").appendChild(wrap);
+    ($("[data-ov-close]", wrap) || wrap).focus();
+    return wrap;
+  }
+
+  /* What's new (after an update) */
+  async function showWhatsNew() {
+    const r = await call("whats_new");
+    if (!r || !r.ok || !r.show) return;
+    const body = '<div class="whats-new">' + r.releases.map((rel) => "<h3>Version " + esc(rel.version) + "</h3>" +
+      rel.sections.map((s) => '<div class="wn-sec">' + esc(s.title) + "</div><ul>" + s.items.map((i) => "<li>" + renderInlineMd(i) + "</li>").join("") + "</ul>").join("")).join("") + "</div>";
+    await dialog({ title: "What's new in Job Finder " + r.version, body, confirm: "Got it", infoOnly: true });
+    call("dismiss_whats_new");
+  }
+
+  /* First-run checklist */
+  function onboardingHtml() {
+    const o = S.info && S.info.onboarding;
+    if (!o || o.dismissed || o.complete) return "";
+    return '<section class="card" aria-label="Getting started"><div class="card-head"><h2>Get started</h2><span class="sub num">' + o.done + " of " + o.total + ' done</span><div class="right"><button class="btn quiet" data-act="onb-dismiss">Hide</button></div></div><div class="checklist">' +
+      o.steps.map((st) => '<div class="check ' + (st.done ? "done" : "") + '"><span class="tick">' + icon("check") + '</span><div><div class="t">' + esc(st.label) + (st.done ? ' <span class="sr-only">(done)</span>' : "") + '</div><div class="d">' + esc(st.hint) + "</div></div>" +
+        (st.done ? "" : '<button class="btn" data-goto="' + esc(st.goto) + '">Go</button>') + "</div>").join("") + "</div></section>";
+  }
+
+  /* Log viewer and diagnostics */
+  async function openLogViewer() {
+    const wrap = overlayDialog("Logs", '<div class="log-tools"><label class="check-inline"><input type="checkbox" id="lv-err"> Errors only</label><span class="help" id="lv-files"></span><button class="btn quiet" id="lv-copy" type="button">Copy shown</button></div><div class="log log-view" id="lv-log" role="log" aria-label="Log lines" tabindex="0"></div>', "wide-dialog");
+    let shown = [];
+    const load = async () => {
+      const r = await call("read_logs", $("#lv-err", wrap).checked);
+      if (!r || !r.ok) return;
+      shown = r.lines.map((l) => l.text);
+      $("#lv-files", wrap).textContent = r.files.length ? r.files.join(", ") : "No log files yet";
+      const box = $("#lv-log", wrap);
+      box.innerHTML = r.lines.length ? r.lines.map((l) => '<div class="ln' + (/\b(ERROR|CRITICAL|FATAL|Traceback|Exception)\b/.test(l.text) ? " err" : "") + '">' + esc(l.text) + "</div>").join("") : '<div class="ln dim">' + ($("#lv-err", wrap).checked ? "No errors in the recent logs." : "Nothing logged yet.") + "</div>";
+      box.scrollTop = box.scrollHeight;
+    };
+    $("#lv-err", wrap).addEventListener("change", load);
+    $("#lv-copy", wrap).addEventListener("click", async () => { try { await navigator.clipboard.writeText(shown.join("\n")); toast("Copied."); } catch (_) { toast("Could not copy.", "bad"); } });
+    load();
+  }
+  async function copyDiagnostics() {
+    const r = await call("save_diagnostics");
+    if (!r || !r.ok) return;
+    let copied = true;
+    try { await navigator.clipboard.writeText(r.text); } catch (_) { copied = false; }
+    toast("Diagnostics saved to " + r.path + (copied ? " and copied." : "."));
+  }
+
+  /* Bulk approve with undo (Review) */
+  function bulkCandidates(platform, coreOnly) {
+    return (S.review.jobs || []).filter((j) => !j.approved && (!platform || (j.platform || "") === platform) && (!coreOnly || /core/i.test(j.match || "")));
+  }
+  function bulkUndoHtml() {
+    const b = S.review.lastBulk; if (!b) return "";
+    return '<div class="bulk-undo" role="status"><span>Approved ' + plural(b.count, "job") + (b.label ? " (" + esc(b.label) + ")" : "") + '.</span><button class="btn quiet" data-act="bulk-undo">Undo</button></div>';
+  }
+  async function bulkApprove() {
+    const names = [...new Set((S.review.jobs || []).filter((j) => !j.approved).map((j) => j.platform).filter(Boolean))].sort();
+    const choice = await dialog({
+      title: "Bulk approve", confirm: "Approve",
+      body: '<p class="help">Approves every pending job that matches. You can undo it right after.</p>' +
+        '<div class="field"><label class="label" for="bulk-platform">Platform</label><select class="select" id="bulk-platform"><option value="">All platforms</option>' + names.map((n) => '<option value="' + esc(n) + '">' + esc(n) + "</option>").join("") + "</select></div>" +
+        '<label class="check-inline"><input type="checkbox" id="bulk-core"> Core matches only</label>' +
+        '<p class="help" id="bulk-count" aria-live="polite">' + plural(bulkCandidates("", false).length, "job") + " will be approved.</p>",
+      collect: (w) => ({ platform: $("#bulk-platform", w).value, core: $("#bulk-core", w).checked }),
+    });
+    if (!choice) return;
+    const ids = bulkCandidates(choice.platform, choice.core).map((j) => j.id);
+    if (!ids.length) { toast("No pending jobs match.", "bad"); return; }
+    const search = S.review.search || null;
+    const r = await call("approve_jobs", { ids, search });
+    if (!(r && r.ok)) return;
+    S.review.lastBulk = { ids, search, count: r.approved, label: [choice.platform, choice.core ? "Core only" : ""].filter(Boolean).join(", ") };
+    await loadReview(); await refreshNextStep();
+  }
+  async function bulkUndo() {
+    const b = S.review.lastBulk; if (!b) return;
+    const r = await call("revoke_jobs", { ids: b.ids, search: b.search });
+    S.review.lastBulk = null;
+    if (r && r.ok) toast("Undid the bulk approve (" + plural(r.revoked, "job") + " back to pending).");
+    await loadReview(); await refreshNextStep();
+  }
+
+  /* Shortcuts help ('?') */
+  const SHORTCUTS = [
+    ["Review", [["J / K", "Next / previous job"], ["A", "Approve the highlighted job"], ["O", "Open the highlighted job"]]],
+    ["Anywhere", [[MOD + "1 … 6", "Go to Search, Review, Documents, Apply, Applications, Settings"], [MOD + "↵", "Run the search or apply"], [MOD + ".", "Stop the run"], [MOD + "B", "Hide or show the sidebar"], [MOD + "+ / " + MOD + "−", "Zoom in / out (" + MOD + "0 resets)"], ["?", "This list"], ["Esc", "Close a dialog"]]],
+  ];
+  function showShortcuts() {
+    overlayDialog("Keyboard shortcuts", SHORTCUTS.map(([g, rows]) => '<h3 class="sc-h">' + esc(g) + '</h3><table class="sc-table"><thead><tr class="sr-only"><th scope="col">Keys</th><th scope="col">Action</th></tr></thead><tbody>' +
+      rows.map(([k, d]) => "<tr><th scope=\"row\"><kbd>" + esc(k) + "</kbd></th><td>" + esc(d) + "</td></tr>").join("") + "</tbody></table>").join(""));
+  }
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "?" || isMod(e) || e.altKey) return;
+    const t = e.target; if (t.matches && t.matches("input, textarea, select, [contenteditable]")) return;
+    if ($("#overlay").children.length) return;
+    e.preventDefault(); showShortcuts();
+  });
+  document.addEventListener("change", (e) => {
+    if (e.target.id !== "bulk-platform" && e.target.id !== "bulk-core") return;
+    const p = $("#bulk-platform"), c = $("#bulk-core"), out = $("#bulk-count");
+    if (p && c && out) out.textContent = plural(bulkCandidates(p.value, c.checked).length, "job") + " will be approved.";
+  });
+  document.addEventListener("click", (e) => { if (e.target.closest(".skip-link")) { e.preventDefault(); $("#view").focus(); } });
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-act]"); if (!b) return;
+    switch (b.dataset.act) {
+      case "bulk-approve": return void bulkApprove();
+      case "bulk-undo": return void bulkUndo();
+      case "view-logs": return void openLogViewer();
+      case "copy-diag": return void copyDiagnostics();
+      case "show-shortcuts": return void showShortcuts();
+      case "onb-dismiss": call("dismiss_onboarding"); if (S.info && S.info.onboarding) S.info.onboarding.dismissed = true; return void renderView();
+    }
+  });
+
   window.__jf = {
     hasInfo: () => !!(S.info && S.info.workspace),
     go,
@@ -1876,7 +2023,7 @@
   };
   /* ── Zoom: Ctrl or Cmd with + - 0, or Ctrl/Cmd with the mouse wheel. Remembered between runs. ── */
   document.addEventListener("input", (e) => { if (e.target && e.target.id === "cv-tex" && S.docs.latex) scheduleLatexPreview(S.docs.latex.id); });
-  document.addEventListener("click", (e) => { const t = e.target.closest("[data-theme-set]"); if (t) { localStorage.setItem("jf.theme", t.dataset.themeSet); applyTheme(); document.querySelectorAll("[data-theme-set]").forEach((b) => b.setAttribute("aria-pressed", String(b === t))); } });
+  document.addEventListener("click", (e) => { const t = e.target.closest("[data-theme-set]"); if (t) { localStorage.setItem("jf.theme", t.dataset.themeSet); applyTheme(); saveWindowPrefs(); document.querySelectorAll("[data-theme-set]").forEach((b) => b.setAttribute("aria-pressed", String(b === t))); } });
 document.addEventListener("click", (e) => { document.querySelectorAll(".dh-more[open]").forEach((d) => { if (!d.contains(e.target) || e.target.closest(".dh-menu button")) d.removeAttribute("open"); }); });
 const ZOOM_STEPS = [0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
   let zoomLevel = 1;
@@ -1886,7 +2033,7 @@ const ZOOM_STEPS = [0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
     root.style.zoom = z === 1 ? "" : String(z);
     root.style.setProperty("--app-h", Math.round(window.innerHeight / z) + "px");   // full-height areas follow the zoom
     try { localStorage.setItem("jf.zoom", String(z)); } catch (e) { /* storage may be unavailable: zoom still works for this run */ }
-    if (announce) toast("Zoom " + Math.round(z * 100) + "%");
+    if (announce) { toast("Zoom " + Math.round(z * 100) + "%"); saveWindowPrefs(); }
   }
   function stepZoom(dir) {
     const i = ZOOM_STEPS.reduce((best, v, k) => (Math.abs(v - zoomLevel) < Math.abs(ZOOM_STEPS[best] - zoomLevel) ? k : best), 0);
