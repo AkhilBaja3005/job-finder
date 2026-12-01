@@ -126,6 +126,16 @@ def normalize_timeframe(timeframe: Optional[str]) -> str:
 
 _ats_grounding_quota_exhausted = False
 
+# Keys that answered 401/403 (deleted service account, invalid or disabled key). They never recover mid-run.
+_DEAD_GEMINI_KEYS: set = set()
+
+
+def _is_dead_key_error(err_text: str) -> bool:
+    e = (err_text or "").lower()
+    return any(t in e for t in ("401", "unauthenticated", "403", "permission_denied", "api key not valid",
+                                "api_key_invalid", "account_state_invalid", "service account is deleted"))
+
+
 def search_direct_ats_jobs(
     role: str,
     location: str = "London",
@@ -176,7 +186,7 @@ Do not wrap in explanatory text. Only return the JSON array."""
         from services.gemini_client import get_gemini_api_keys
         
         available_keys = [api_key] if api_key else (get_gemini_api_keys() or [os.getenv("GEMINI_API_KEY", "")])
-        available_keys = [k for k in available_keys if k]
+        available_keys = [k for k in available_keys if k and k not in _DEAD_GEMINI_KEYS]
         if not available_keys:
             return []
 
@@ -186,7 +196,12 @@ Do not wrap in explanatory text. Only return the JSON array."""
         all_429 = True
         for search_model in ATS_SEARCH_MODELS:
             keys_429 = 0
-            for key_candidate in available_keys:
+            live_keys = [k for k in available_keys if k not in _DEAD_GEMINI_KEYS]
+            if not live_keys:
+                return []
+            for key_candidate in live_keys:
+                if key_candidate in _DEAD_GEMINI_KEYS:  # another thread just found it dead
+                    continue
                 if _ats_grounding_quota_exhausted:      # another query stream already found every key rate-limited
                     return []
                 client = genai.Client(api_key=key_candidate)
@@ -218,12 +233,19 @@ Do not wrap in explanatory text. Only return the JSON array."""
                         keys_429 += 1
                         print(f"[Direct ATS Search] Key {key_hint} quota limit reached (429), rotating to next API key...")
                         continue
+                    if _is_dead_key_error(err_str):
+                        # Deleted service account / invalid key: it will fail every query, so stop using it and try the next one.
+                        _DEAD_GEMINI_KEYS.add(key_candidate)
+                        key_hint = f"...{key_candidate[-4:]}" if len(key_candidate) >= 6 else "key"
+                        print(f"[Direct ATS Search] API key {key_hint} was rejected (401/403: deleted, disabled or invalid). Not using it again this run; check GEMINI_API_KEY.")
+                        all_429 = False
+                        continue
                     all_429 = False
                     print(f"[Direct ATS Search] Model {search_model} warning: {model_err}")
                     break
             if raw_text:
                 break
-            if keys_429 == len(available_keys):
+            if keys_429 and keys_429 == len([k for k in available_keys if k not in _DEAD_GEMINI_KEYS]):
                 # A 429 is a per-key quota, so a second model on the same keys would fail the same way.
                 break
         if not raw_text:
@@ -332,14 +354,37 @@ Do not wrap in explanatory text. Only return the JSON array."""
 # LinkedIn's guest API answers HTTP 429 when many searches arrive at once. Allow only a few requests in flight and
 # retry politely, otherwise whole queries silently come back with 0 results.
 import threading as _threading
-_LINKEDIN_GATE = _threading.BoundedSemaphore(3)
+_LINKEDIN_GATE = _threading.BoundedSemaphore(2)
 
 
-def _linkedin_get(url: str, headers: dict, attempts: int = 4) -> str:
-    """GET with a concurrency cap and backoff on 429/5xx. Raises the last error if every attempt fails."""
+_linkedin_block_until = 0.0     # monotonic time before which no LinkedIn request is sent (set by any 429)
+_linkedin_lock = _threading.Lock()
+
+
+def _linkedin_wait() -> None:
+    """Sleep out whatever is left of a cool-down another thread (or this one) started."""
     import time as _time
+    with _linkedin_lock:
+        wait = _linkedin_block_until - _time.monotonic()
+    if wait > 0:
+        _time.sleep(wait)
+
+
+def _linkedin_cool_down(seconds: float) -> None:
+    """A 429 on any thread pauses every thread, so the whole scan backs off together instead of each query hammering on."""
+    global _linkedin_block_until
+    import time as _time
+    with _linkedin_lock:
+        _linkedin_block_until = max(_linkedin_block_until, _time.monotonic() + seconds)
+
+
+def _linkedin_get(url: str, headers: dict, attempts: int = 5) -> str:
+    """GET with a concurrency cap and shared backoff on 429/5xx (honours Retry-After). Raises the last error if every attempt fails."""
+    import time as _time
+    import random
     last: Optional[Exception] = None
     for attempt in range(1, attempts + 1):
+        _linkedin_wait()
         try:
             with _LINKEDIN_GATE:
                 req = urllib.request.Request(url, headers=headers)
@@ -351,7 +396,15 @@ def _linkedin_get(url: str, headers: dict, attempts: int = 4) -> str:
             last = e
             if e.code not in (429, 500, 502, 503, 504, 999) or attempt == attempts:
                 break
-            _time.sleep(1.5 * attempt + 0.5)       # 2s, 3.5s, 5s: let the rate limit window pass
+            try:
+                retry_after = float((e.headers or {}).get("Retry-After") or 0)
+            except (TypeError, ValueError):
+                retry_after = 0.0
+            pause = max(retry_after, 4.0 * attempt) + random.uniform(0, 1.5)   # 4s, 8s, 12s, 16s plus jitter
+            if e.code == 429:
+                _linkedin_cool_down(pause)
+            else:
+                _time.sleep(1.5 * attempt)
         except Exception as e:                      # network hiccup: one quick retry
             last = e
             if attempt == attempts:

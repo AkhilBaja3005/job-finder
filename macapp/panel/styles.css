@@ -434,3 +434,10 @@ td.num { white-space: nowrap; }
 .add-link .al-row.error .al-tag { color: var(--bad, #dc2626); }
 .add-link .al-row.duplicate .al-tag { color: var(--text-3); }
 .add-link .al-url { color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+
+/* Search and Apply: the two panes run to the bottom of the window, leaving a small gap (the scroll area's bottom padding). */
+.scroll:has(> .stack.fill-page) { display: flex; flex-direction: column; padding-bottom: 20px; }
+.scroll > .stack.fill-page { flex: 1 0 auto; }
+.stack.fill-page > .cols.fill { flex: 1 1 auto; min-height: 420px; }
+.stack.fill-page > .cols.fill > .card { min-height: 0; }
+@media (max-width: 1060px) { .stack.fill-page > .cols.fill { flex: none; min-height: 0; } }

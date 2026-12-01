@@ -127,7 +127,7 @@ def test_counts_read_the_scanner_messages():
         "   Submission verification failed for C @ D: reason",
         "[5/26] Skipping title without required keyword (intern): Quant @ E",
     ]
-    assert panel.count_progress(lines) == {"found": 26, "position": 5, "submitted": 1, "needs_review": 1, "skipped": 2}
+    assert panel.count_progress(lines) == {"found": 26, "position": 5, "submitted": 1, "needs_review": 1, "skipped": 2, "kept": 0}
 
 
 # ── running a child process ─────────────────────────────────────────────────────

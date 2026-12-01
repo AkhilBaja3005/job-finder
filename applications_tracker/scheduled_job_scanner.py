@@ -1207,6 +1207,11 @@ async def run_scan(
             print(f"[Expand] round {rnd}: {len(more)} more postings, {len(fresh) - before} new relevant ones ({time.perf_counter() - _t_round:.0f}s)")
     jobs = all_jobs
 
+    from collections import Counter as _Counter
+    _by_stage = _Counter(d[0] for d in drops)
+    _why = ", ".join(f"{n} {stage}" for stage, n in _by_stage.most_common())
+    print(f"[Scan] Funnel: {len(jobs)} discovered, {len(fresh)} kept, {len(jobs) - len(fresh)} dropped" + (f" ({_why})" if _why else ""))
+
     if dry_run:
         _print_dry_run(jobs, fresh, drops, spec, target_roles, location, timeframe, src_of)
         return {"added": 0, "duplicates": counts["duplicate"], "discovered": len(jobs), "would_save": len(fresh), "path": None}
@@ -1253,7 +1258,7 @@ async def run_scan(
                     if cd:
                         job["closing_date"] = cd.isoformat()
                     done += 1
-                    if done % 25 == 0:
+                    if done % 5 == 0 or done == len(fresh):
                         print(f"[Scan]   ... {done}/{len(fresh)} postings read")
             await asyncio.gather(*[_enrich(j) for j in fresh], return_exceptions=True)
         print(f"[Scan] Read {len(fresh)} postings in {time.perf_counter() - _t_read:.0f}s.")

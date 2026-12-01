@@ -226,7 +226,7 @@ def test_a_second_run_on_the_same_pack_is_refused_and_a_stale_lock_is_cleared(tm
     row = {"ID": 7, "Company": "Acme", "Job Role": "Engineer"}
     folder = Path(ap.pack_folder_for(row, str(tmp_path)))
     folder.mkdir(parents=True)
-    (folder / ".tailor.lock").write_text("123")
+    (folder / ".tailor.lock").write_text(str(os.getppid()))             # a run in another live process
     monkeypatch.setattr(ap, "_build_pack", lambda *a, **k: "built")
     with pytest.raises(RuntimeError, match="Another run"):
         ap.build_pack(row, {}, "jd", base_dir=str(tmp_path))
