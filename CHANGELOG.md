@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.9.10
+
+### Added
+- Add job by pasted link; Evidence & Risk in website and extension
+
+### Fixed
+- Job-finder add, Chrome login copy, smoke-test timeouts, live LaTeX preview, website 'I have this'
+- Live counters, dead-key and 429 handling, intern filter rescue; panes to bottom
+- 40-tab default; extension 3.7.0
+- Hosted server crashed on start; import evidence panel deps lazily
+
 ## 1.9.9
 
 ### Fixed
