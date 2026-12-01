@@ -20,7 +20,7 @@ def test_tab_cap_and_run_timeout_defaults(monkeypatch):
     assert helpers.get_run_timeout() == 600.0
     monkeypatch.setenv("BROWSER_USE_TIMEOUT", "120")
     assert helpers.get_run_timeout() == 120.0
-    assert 'JOB_FINDER_MAX_TABS", "6"' in inspect.getsource(agent.rotate_chrome_instance)
+    assert 'JOB_FINDER_MAX_TABS", "40"' in inspect.getsource(agent.rotate_chrome_instance)
 
 
 def test_prompt_tells_the_agent_how_to_recover_from_the_upload_error(monkeypatch):
