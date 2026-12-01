@@ -34,6 +34,10 @@ import platform_support
 APP_NAME = "Job Finder"
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07")
 PROGRESS_RE = re.compile(r"\[(\d+)/(\d+)\]")
+SCAN_FUNNEL_RE = re.compile(r"\[Scan\] Funnel: (\d+) discovered, (\d+) kept")
+SCAN_FOUND_RE = re.compile(r"\[Scan\] (\d+) postings discovered|Found (\d+) unique postings|Total unique postings discovered and queued: (\d+)")
+SCAN_READ_RE = re.compile(r"\[Scan\]\s+\.\.\. (\d+)/(\d+) postings read|\[Scan\] Read (\d+) postings")
+SCAN_ERROR_RE = re.compile(r"search error|HTTP Error [45]\d\d|warning: 4\d\d|UNAUTHENTICATED|Traceback", re.I)
 
 API_KEYS = {"gemini": "GEMINI_API_KEY", "anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY"}
 PROVIDER_ORDERS = {
@@ -411,18 +415,39 @@ def build_run_env(options: Dict[str, Any], workspace: Path, base: Optional[Dict[
 
 
 def count_progress(lines: List[str]) -> Dict[str, int]:
-    """Totals shown above the log, read from the scanner's own messages."""
-    counts = {"found": 0, "position": 0, "submitted": 0, "needs_review": 0, "skipped": 0}
+    """Totals shown above the log, read from the scanner's own messages.
+
+    Apply and prepare runs use "[3/26]" lines. A scan reports in its own lines, so for a scan:
+    found = postings discovered, skipped = dropped by the filters, position = postings read so far,
+    kept = what is left to read after the filters, needs_review = errors seen (rate limits, bad keys)."""
+    counts = {"found": 0, "position": 0, "submitted": 0, "needs_review": 0, "skipped": 0, "kept": 0}
+    errors = 0
     for line in lines:
         m = PROGRESS_RE.search(line)
         if m:
             counts["position"], counts["found"] = int(m.group(1)), int(m.group(2))
+        f = SCAN_FUNNEL_RE.search(line)
+        if f:
+            counts["found"], counts["kept"] = int(f.group(1)), int(f.group(2))
+            counts["skipped"] = counts["found"] - counts["kept"]
+            continue
+        d = SCAN_FOUND_RE.search(line)
+        if d:
+            counts["found"] = max(counts["found"], int(next(g for g in d.groups() if g)))
+            continue
+        r = SCAN_READ_RE.search(line)
+        if r:
+            counts["position"] = int(r.group(1) or r.group(3))
+            continue
         if "verified & submitted successfully" in line:
             counts["submitted"] += 1
         elif "Submission verification failed" in line:
             counts["needs_review"] += 1
-        elif "Skipping" in line:
+        elif "Skipping" in line and not counts["kept"]:
             counts["skipped"] += 1
+        if SCAN_ERROR_RE.search(line):
+            errors += 1
+    counts["needs_review"] += errors
     return counts
 
 

@@ -14,6 +14,13 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 js = pytest.importorskip("backend.services.job_searcher")
 
 
+@pytest.fixture(autouse=True)
+def _no_leftover_cool_down():
+    js._linkedin_block_until = 0.0
+    yield
+    js._linkedin_block_until = 0.0
+
+
 class FakeResponse(io.BytesIO):
     def __enter__(self):
         return self
@@ -75,3 +82,17 @@ def test_at_most_three_requests_are_in_flight(monkeypatch):
     [t.start() for t in threads]
     [t.join() for t in threads]
     assert peak[0] <= 3
+
+
+def test_a_429_cools_down_every_thread_and_honours_retry_after(monkeypatch):
+    sleeps, calls = [], []
+
+    def fake_urlopen(req, context=None, timeout=None):
+        calls.append(1)
+        if len(calls) == 1:
+            raise urllib.error.HTTPError("https://x", 429, "err", {"Retry-After": "30"}, io.BytesIO(b""))
+        return FakeResponse(b"ok")
+    monkeypatch.setattr(js.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr("time.sleep", lambda s: sleeps.append(s))
+    assert js._linkedin_get("https://x", {}) == "ok"
+    assert max(sleeps) >= 29 and js._linkedin_block_until > time.monotonic()          # waited the Retry-After, and others will too
