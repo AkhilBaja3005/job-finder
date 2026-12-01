@@ -1626,6 +1626,7 @@ class Api:
             "years": str(r.get("Years Exp") or "not stated") or "not stated",
             "fit": fit,
             "scored_by": str(r.get("Scored By") or ""),
+            "platform": str(r.get("Platform") or ""),
             "match": str(r.get("Match") or ""),
             "closing": str(r.get("Closing Date") or "").replace(" 00:00:00", ""),
             "url": str(r.get("Job URL") or ""),
@@ -1725,6 +1726,23 @@ class Api:
             results = asyncio.run(_run())
             return {"ok": True, "results": results, "added": sum(1 for r in results if r["status"] == "added"),
                     "search": s.name}
+
+    def export_jobs(self, search: Optional[str] = None) -> Dict[str, Any]:
+        """Write the Review list to a CSV in Downloads and open the folder."""
+        listed = self.list_jobs(search)
+        jobs = listed.get("jobs") or []
+        if not jobs:
+            return {"ok": False, "error": "Nothing to export yet."}
+        cols = ["company", "role", "platform", "level", "years", "match", "fit", "scored_by", "closing", "approved", "url"]
+        folder = Path.home() / "Downloads"
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"job-finder-review-{date.today().isoformat()}.csv"
+        with path.open("w", newline="", encoding="utf-8-sig") as f:
+            w = csv.writer(f)
+            w.writerow(cols)
+            for j in jobs:
+                w.writerow([("yes" if j.get(c) else "no") if c == "approved" else j.get(c, "") for c in cols])
+        return {"ok": True, "path": str(path), "count": len(jobs)}
 
     def approve_jobs(self, payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         ws = workspace_dir()

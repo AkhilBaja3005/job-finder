@@ -1,4 +1,5 @@
 import os
+import time
 import sys
 import shutil
 import asyncio
@@ -183,6 +184,29 @@ async def _remember_client_ip(request, call_next):
         return await call_next(request)
     finally:
         client_ip_var.reset(token)
+
+
+@app.middleware("http")
+async def _traffic_control(request, call_next):
+    """Per-client rate limit (low for costly routes) and request counters for /metrics."""
+    from fastapi.responses import JSONResponse
+    from services import traffic
+    from services.request_context import client_ip_var
+    kind = traffic.classify(request.method, request.url.path) if traffic.enabled() else None
+    if kind:
+        ok, retry = traffic.limiter.check(client_ip_var.get(), kind)
+        if not ok:
+            traffic.metrics.begin(); traffic.metrics.end(429, 0.0)
+            return JSONResponse(status_code=429, content={"detail": "Too many requests. Try again shortly."}, headers={"Retry-After": str(retry)})
+    started = time.perf_counter()
+    traffic.metrics.begin()
+    status = 500
+    try:
+        response = await call_next(request)
+        status = response.status_code
+        return response
+    finally:
+        traffic.metrics.end(status, time.perf_counter() - started)
 
 
 @app.exception_handler(TooManySyncGuesses)
