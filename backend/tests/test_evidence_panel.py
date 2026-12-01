@@ -56,3 +56,25 @@ def test_website_and_extension_render_the_panel():
     assert 'id="evidence-section"' in (ROOT / "extension" / "popup.html").read_text(encoding="utf-8")
     js = (ROOT / "extension" / "popup.js").read_text(encoding="utf-8")
     assert "renderEvidenceRisk(ev.analysis && ev.analysis.evidence_panel)" in js
+
+
+def test_server_imports_without_the_repo_root_package():
+    """The hosted container puts /app/backend on sys.path, not /app, so `import backend` fails there.
+    Tests normally can (editable install, repo root on the path), which hid a crash on start."""
+    import subprocess
+    code = (
+        "import sys\n"
+        "class Block:\n"
+        "    def find_spec(self, name, path=None, target=None):\n"
+        "        if name == 'backend' or name.startswith('backend.'):\n"
+        "            raise ImportError('No module named ' + repr(name))\n"
+        "sys.meta_path.insert(0, Block())\n"
+        "sys.path.insert(0, sys.argv[1])\n"
+        "from services import evidence_panel, cv_writer\n"
+        "import routes.ai_routes\n"
+        "p = evidence_panel.build_evidence_panel({'name': 'A', 'core_skills': ['Python']}, 'Requirements: Python and Kubernetes. ' * 6)\n"
+        "assert p['coverage'] != '0/0', p\n"
+    )
+    r = subprocess.run([sys.executable, "-I", "-c", code, str(ROOT / "backend")], capture_output=True, text=True,
+                       cwd=str(ROOT / "backend" / "tests"), timeout=120)
+    assert r.returncode == 0, r.stderr[-800:]

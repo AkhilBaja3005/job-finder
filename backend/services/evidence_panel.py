@@ -7,8 +7,6 @@ from __future__ import annotations
 
 from typing import Any, Dict, List
 
-from . import cv_master, jd_analyzer
-
 
 def build_evidence_panel(candidate: Dict[str, Any], jd_text: str, title: str = "", company: str = "") -> Dict[str, Any]:
     empty = {"keywords_found": [], "keywords_missing": [], "evidence": {}, "alias_matches": [],
@@ -16,6 +14,8 @@ def build_evidence_panel(candidate: Dict[str, Any], jd_text: str, title: str = "
     if not (jd_text or "").strip() or not isinstance(candidate, dict):
         return empty
     try:
+        # Imported here so a packaging problem can only hide this panel, never stop the server from starting.
+        from . import cv_master, jd_analyzer
         info = jd_analyzer.analyze_jd(jd_text, title=title, company=company)
         master = cv_master.build_structured_master(candidate)
     except Exception:  # noqa: BLE001 - the panel is optional; the analysis must still return
