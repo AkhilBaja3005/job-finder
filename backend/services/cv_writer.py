@@ -12,11 +12,10 @@ import re
 from collections import Counter
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from backend.services.cv_verifier import (
-    check_facts,
-    check_no_conversions,
-    check_strength_escalation,
-)
+try:
+    from .cv_verifier import check_facts, check_no_conversions, check_strength_escalation
+except ImportError:  # pragma: no cover - imported as a top-level module
+    from cv_verifier import check_facts, check_no_conversions, check_strength_escalation
 
 
 _KNOWN_TOOLS = (
