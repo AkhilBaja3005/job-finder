@@ -3,7 +3,7 @@ job_finder — Autonomous career agent, ATS resume tailor & job search copilot.
 """
 
 # Fixed release version for standalone execution & wheel builds
-__version__ = "1.9.9"
+__version__ = "1.9.10"
 
 try:
     from importlib.metadata import version, PackageNotFoundError
