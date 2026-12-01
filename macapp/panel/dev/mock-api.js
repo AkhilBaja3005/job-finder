@@ -437,6 +437,22 @@ Applied AI/ML engineer with 3+ years of experience building production GenAI and
     },
     save_mailbox: async (user) => { state.mailbox = { configured: true, user: user || "me@example.com" }; return { ok: true }; },
     disconnect_mailbox: async () => { state.mailbox = { configured: false }; return { ok: true }; },
+    get_dashboard: async () => {
+      const wk = (i) => { const d = new Date(); d.setDate(d.getDate() - ((d.getDay() + 6) % 7) - 7 * (7 - i)); return d.toISOString().slice(0, 10); };
+      return { ok: true, confirm_first: 3, confirmed_moves: 1, generated: "",
+        funnel: { weeks: Array.from({ length: 8 }, (_, i) => ({ week: wk(i), found: 20 - i, approved: 10 - (i >> 1), applied: 6 + (i % 3), replied: i % 3, interview: i % 2 })), totals: { found: 120, approved: 60, applied: 40, replied: 9, interview: 4 } },
+        summary: { by_platform: [{ name: "LinkedIn", applied: 20, replies: 6, interviews: 2, rate: 30 }, { name: "Greenhouse", applied: 10, replies: 1, interviews: 0, rate: 10 }], by_level: [{ name: "Junior", applied: 12, replies: 4, interviews: 2, rate: 33 }, { name: "Unknown", applied: 8, replies: 1, interviews: 0, rate: 13 }] },
+        reminders: [{ url: rows[1] ? rows[1].url : "", company: rows[1] ? rows[1].company : "Acme", title: "Data Intern", days: 9, due: 7 }],
+        pending: [{ url: rows[0] ? rows[0].url : "", company: rows[0] ? rows[0].company : "Acme", stage: "interview", subject: "Interview invitation" }],
+        duplicates: rows[2] ? { [rows[2].url]: ["Greenhouse"] } : {} };
+    },
+    get_timeline: async () => ({ ok: true, timeline: [{ kind: "found", label: "Found", date: "2026-11-01", note: "" }, { kind: "approved", label: "Approved", date: "2026-11-02", note: "" }, { kind: "applied", label: "Applied", date: "2026-11-05", note: "" }], contacts: [{ name: "Jo Recruiter", linkedin: "https://www.linkedin.com/in/jo", last_contact: "2026-11-08" }] }),
+    confirm_reply_move: async () => ({ ok: true }),
+    snooze_followup: async () => ({ ok: true, until: "2026-12-05" }),
+    mark_replied: async () => ({ ok: true }),
+    save_contact: async () => ({ ok: true, contacts: [] }),
+    delete_contact: async () => ({ ok: true, contacts: [] }),
+    export_applications: async () => ({ ok: true, path: "~/Downloads/job-finder-applications.csv", count: rows.length }),
     check_replies_now: async () => ({ ok: true, updated: 0, checked: 14 }),
     open_signin: async () => ({ ok: true }),
     problem_report: async () => ({ ok: true, text: "Job Finder 1.9.1 mock report" }),

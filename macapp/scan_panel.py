@@ -1079,6 +1079,10 @@ def _ats_text(value: Any) -> str:
     return f"{text}%" if text and not text.endswith("%") else text
 
 
+def _date_text(value: Any) -> str:
+    return value.strftime("%Y-%m-%d") if hasattr(value, "strftime") else str(value or "")[:10]
+
+
 def read_tracker(ws: Path, limit: int = 20000) -> List[Dict[str, str]]:
     """Applications for the Results screen, newest first. Reads the Excel workbooks; uses the old CSV only when there are none."""
     excel = _excel_rows(ws)
@@ -1086,7 +1090,8 @@ def read_tracker(ws: Path, limit: int = 20000) -> List[Dict[str, str]]:
         return [{
             "company": str(r.get("Company") or ""), "title": str(r.get("Job Role") or ""), "status": str(r.get("Status") or ""),
             "ats": _ats_text(r.get("ATS %")), "platform": str(r.get("Platform") or ""), "url": str(r.get("Job URL") or ""),
-            "pack": str(r.get("Pack Folder") or ""),
+            "pack": str(r.get("Pack Folder") or ""), "level": str(r.get("Role Level") or r.get("Level") or ""),
+            "found": _date_text(r.get("Date Found")), "applied_on": _date_text(r.get("Date Applied")),
         } for r in reversed(excel[-limit:])]
     try:
         with _csv_path(ws).open(newline="", encoding="utf-8") as f:
@@ -1178,6 +1183,11 @@ def set_application_stage(ws: Path, url: str, stage: str) -> Dict[str, Any]:
         result = _set_stage_csv(ws, url, label)
         if not result.get("ok"):
             return result
+    try:
+        from applications_tracker.lifecycle import record_stage
+        record_stage(ws, url, stage)
+    except Exception:
+        log.debug("could not record the stage change", exc_info=True)
     code = account_secret(ws)
     if code:  # best effort: the account on job-finder.space follows along
         try:
@@ -1258,8 +1268,33 @@ def check_replies(ws: Path) -> Dict[str, Any]:
         changes = find_updates(read_tracker(ws, 5000), messages)
     except Exception as exc:
         return {"ok": False, "error": f"Could not read the mailbox: {str(exc)[:100]}"}
-    applied = [c for c in changes if set_application_stage(ws, c["url"], c["stage"]).get("ok")]
-    return {"ok": True, "checked": len(messages), "updated": len(applied), "changes": [{"company": c["company"], "stage": c["stage"]} for c in applied]}
+    from applications_tracker import lifecycle
+    split = lifecycle.queue_or_apply(ws, changes)       # the first few moves wait for the owner's yes
+    applied = [c for c in split["apply"] if set_application_stage(ws, c["url"], c["stage"]).get("ok")]
+    return {"ok": True, "checked": len(messages), "updated": len(applied), "changes": [{"company": c["company"], "stage": c["stage"]} for c in applied],
+            "pending": len(lifecycle.pending_moves(ws))}
+
+
+def _pack_built_day(ws: Path, row: Dict[str, Any]) -> str:
+    """The day the pack's CV file was last written, when the pack folder exists."""
+    folder = str(row.get("pack") or "").strip()
+    if not folder:
+        return ""
+    p = Path(folder) if Path(folder).is_absolute() else ws / folder
+    for name in ("cv.pdf", "REVIEW.md"):
+        if (p / name).is_file():
+            return time.strftime("%Y-%m-%d", time.localtime((p / name).stat().st_mtime))
+    return ""
+
+
+def confirm_pending_move(ws: Path, url: str, stage: str, accept: bool) -> Dict[str, Any]:
+    from applications_tracker import lifecycle
+    hit = lifecycle.resolve_pending(ws, url, stage, accept)
+    if hit is None:
+        return {"ok": False, "error": "That suggestion is no longer waiting."}
+    if accept:
+        return set_application_stage(ws, url, stage)
+    return {"ok": True}
 
 
 # ── problem report (nothing is sent; the user copies it into an email) ──────────
@@ -1736,7 +1771,23 @@ class Api:
             ids = [int(i) for i in data["ids"]] if data.get("ids") else None
             min_ats = int(data["min_ats"]) if data.get("min_ats") is not None else None
             res = approval.approve_jobs(ExcelTracker(s.scanned), ExcelTracker(s.approved), ids=ids, min_ats=min_ats)
-            return {"ok": True, "approved": len(res["approved"])}
+        warnings = self._after_approve(ws, res["approved"])
+        out: Dict[str, Any] = {"ok": True, "approved": len(res["approved"])}
+        if warnings:
+            out["duplicates"] = warnings
+        return out
+
+    def _after_approve(self, ws: Path, approved: List[Dict[str, Any]]) -> List[Dict[str, str]]:
+        """Records the approval date and warns about jobs already tracked on another platform (same company and title)."""
+        from applications_tracker import lifecycle
+        existing, warnings = read_tracker(ws, 20000), []
+        for job in approved:
+            url = str(job.get("Job URL") or "")
+            lifecycle.record_event(ws, url, "approved")
+            twin = lifecycle.find_duplicate(str(job.get("Company") or ""), str(job.get("Job Role") or ""), url, existing)
+            if twin:
+                warnings.append({"company": twin["company"], "title": twin["title"], "platform": twin["platform"], "status": twin["status"]})
+        return warnings
 
     def revoke_jobs(self, payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         ws = workspace_dir()
@@ -2422,6 +2473,53 @@ class Api:
 
     def check_replies_now(self) -> Dict[str, Any]:
         return check_replies(workspace_dir())
+
+    def confirm_reply_move(self, url: str, stage: str, accept: bool = True) -> Dict[str, Any]:
+        return confirm_pending_move(workspace_dir(), url, stage, bool(accept))
+
+    def get_dashboard(self) -> Dict[str, Any]:
+        """Funnel by week, replies by platform and level, follow-up reminders, suggestions waiting for a yes, and twin jobs."""
+        from applications_tracker import lifecycle
+        ws = workspace_dir()
+        return {"ok": True, **lifecycle.dashboard(read_tracker(ws, 20000), ws)}
+
+    def get_timeline(self, url: str) -> Dict[str, Any]:
+        from applications_tracker import lifecycle
+        ws = workspace_dir()
+        row = next((r for r in read_tracker(ws, 20000) if r.get("url") == url), {"url": url})
+        store = lifecycle.load_store(ws)
+        return {"ok": True, "timeline": lifecycle.timeline({**row, "pack_built": _pack_built_day(ws, row)}, store),
+                "contacts": store["apps"].get(url.strip(), {}).get("contacts", [])}
+
+    def snooze_followup(self, url: str, days: int = 3) -> Dict[str, Any]:
+        from applications_tracker import lifecycle
+        return {"ok": True, "until": lifecycle.snooze(workspace_dir(), url, days)}
+
+    def mark_replied(self, url: str) -> Dict[str, Any]:
+        from applications_tracker import lifecycle
+        lifecycle.mark_replied(workspace_dir(), url)
+        return {"ok": True}
+
+    def save_contact(self, url: str, name: str, linkedin: str = "", last_contact: str = "") -> Dict[str, Any]:
+        from applications_tracker import lifecycle
+        return lifecycle.add_contact(workspace_dir(), url, name, linkedin, last_contact)
+
+    def delete_contact(self, url: str, name: str) -> Dict[str, Any]:
+        from applications_tracker import lifecycle
+        return lifecycle.remove_contact(workspace_dir(), url, name)
+
+    def export_applications(self) -> Dict[str, Any]:
+        """Write the Applications list to a CSV in Downloads."""
+        from applications_tracker import lifecycle
+        ws = workspace_dir()
+        rows = read_tracker(ws, 20000)
+        if not rows:
+            return {"ok": False, "error": "Nothing to export yet."}
+        folder = Path.home() / "Downloads"
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"job-finder-applications-{date.today().isoformat()}.csv"
+        path.write_text(lifecycle.to_csv(rows, lifecycle.load_store(ws)), encoding="utf-8-sig", newline="")
+        return {"ok": True, "path": str(path), "count": len(rows)}
 
     def schedule_status(self) -> Dict[str, Any]:
         import scheduler

@@ -780,7 +780,11 @@ def test_check_replies_updates_matching_rows(tmp_path, monkeypatch):
         scan_panel.write_env_value(ws, k, v)
     monkeypatch.setattr(replies, "fetch_messages", lambda *a, **k: [{"from": "jo@beta.io", "subject": "Interview with Beta", "body": "Can we schedule a call?"}])
     out = scan_panel.check_replies(ws)
-    assert out["ok"] and out["updated"] == 1 and out["changes"] == [{"company": "Beta", "stage": "interview"}]
+    assert out["ok"] and out["updated"] == 0 and out["pending"] == 1   # the first moves wait for the owner's yes
+    from applications_tracker import lifecycle
+    move = lifecycle.pending_moves(ws)[0]
+    assert (move["company"], move["stage"]) == ("Beta", "interview")
+    assert scan_panel.confirm_pending_move(ws, move["url"], move["stage"], True)["ok"]
     assert [r["Status"] for r in scan_panel._csv_all(ws)] == ["Applied", "Applied", "Interview"]
     assert scan_panel.check_replies(ws)["updated"] == 0  # a second check changes nothing
 
