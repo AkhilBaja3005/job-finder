@@ -7011,7 +7011,30 @@ function App() {
                       </div>
                     </div>
 
-                    <EvidenceRiskPanel panel={analysisResult.evidence_panel} />
+                    <EvidenceRiskPanel panel={analysisResult.evidence_panel} onConfirm={async (skill, evidence) => {
+                      try {
+                        const res = await fetch(`${API_BASE}/confirm_experience`, {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${getAuthHeader()}` },
+                          body: JSON.stringify({ skill, evidence })
+                        });
+                        const body = await res.json().catch(() => ({}));
+                        if (!res.ok) return { ok: false, error: body.detail || 'Could not save.' };
+                        // Show it as evidenced now; the next analysis will list the skill on the CV.
+                        setAnalysisResult(prev => {
+                          const p = prev && prev.evidence_panel;
+                          if (!p) return prev;
+                          const missing = (p.keywords_missing || []).filter(m => m !== skill);
+                          const found = (p.keywords_found || []).concat(skill);
+                          const total = found.length + missing.length;
+                          return { ...prev, evidence_panel: { ...p, keywords_missing: missing, keywords_found: found,
+                            evidence: { ...(p.evidence || {}), [skill]: evidence }, coverage: `${found.length}/${total}` } };
+                        });
+                        return { ok: true };
+                      } catch (e) {
+                        return { ok: false, error: 'Could not reach the server.' };
+                      }
+                    }} />
 
                     {/* Skills Tags */}
                     <div style={{ marginTop: '20px' }}>

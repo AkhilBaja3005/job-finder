@@ -139,7 +139,7 @@ def _main():
             args.submit = False
         ui.info("Dry run: applications will be filled but never submitted.")
 
-    if args.subcommand in ("approve", "prepare", "review", "apply", "open", "tracker"):
+    if args.subcommand in ("add", "approve", "prepare", "review", "apply", "open", "tracker"):
         # These all work on ONE search's Excel: `--search NAME`, else the search you scanned last.
         try:
             from backend.services import searches as _searches
@@ -178,6 +178,11 @@ def _dispatch(args):
     elif args.subcommand == "outcomes":
         load_workspace_env()
         from job_finder.commands.outcomes import run as _run
+        _run(args)
+
+    elif args.subcommand == "add":
+        load_workspace_env()
+        from job_finder.commands.add import run as _run
         _run(args)
 
     elif args.subcommand == "approve":

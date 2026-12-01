@@ -1017,6 +1017,32 @@ def _seed_chrome_profile(src_dir: str, dst_dir: str) -> None:
             continue
 
 
+def _copy_cookies_via_cdp(src_cdp: str, dst_cdp: str) -> int:
+    """Copy every cookie, session cookies included, from the running Chrome at src_cdp into the one at dst_cdp.
+    Copying the profile files cannot do this: a running Chrome keeps session cookies (Google, LinkedIn) in memory only.
+    Best effort: returns how many cookies were copied, 0 on any failure."""
+    result = {"n": 0}
+
+    def _work() -> None:
+        try:
+            from playwright.sync_api import sync_playwright
+            with sync_playwright() as p:
+                src = p.chromium.connect_over_cdp(src_cdp, timeout=10000)
+                dst = p.chromium.connect_over_cdp(dst_cdp, timeout=10000)
+                cookies = src.contexts[0].cookies() if src.contexts else []
+                if cookies and dst.contexts:
+                    dst.contexts[0].add_cookies(cookies)
+                    result["n"] = len(cookies)
+        except Exception as e:  # noqa: BLE001
+            print(f"[browser-use] Could not copy logins into the new Chrome window ({type(e).__name__}); sign in there once if asked.")
+
+    import threading
+    t = threading.Thread(target=_work, daemon=True)     # sync Playwright refuses to run inside an asyncio loop, so give it its own thread
+    t.start()
+    t.join(timeout=30)
+    return result["n"]
+
+
 def rotate_chrome_instance(headless: bool = False, max_tabs: Optional[int] = None) -> str:
     """
     Returns the CDP URL of a Chrome instance with room for another application tab.
@@ -1041,7 +1067,12 @@ def rotate_chrome_instance(headless: bool = False, max_tabs: Optional[int] = Non
             if generation > 0:
                 print(f"[browser-use] Starting a new Chrome window (instance {generation + 1}, port {port}) because earlier ones hold more than {max_tabs} tabs. All existing tabs stay open.")
                 _seed_chrome_profile(_chrome_profile_dir(0), _chrome_profile_dir(generation))
-            return ensure_persistent_browser(headless=headless, port=port, user_data_dir=_chrome_profile_dir(generation))
+            started = ensure_persistent_browser(headless=headless, port=port, user_data_dir=_chrome_profile_dir(generation))
+            if generation > 0:
+                n = _copy_cookies_via_cdp(f"http://127.0.0.1:{CDP_PORT}", started)
+                if n:
+                    print(f"[browser-use] Copied {n} login cookies into the new Chrome window.")
+            return started
         if tabs <= max_tabs:
             return cdp_url
     return f"http://127.0.0.1:{CDP_PORT + max_instances - 1}"

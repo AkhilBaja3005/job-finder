@@ -1916,20 +1916,14 @@ class Api:
     def confirm_experience(self, skill: str, evidence: str, group: str = "") -> Dict[str, Any]:
         """The candidate says: "I do have this skill, and here is where I used it". Saved to the profile; the next CV built for any
         job can list the skill, and the sentence is what claims about it are checked against. Nothing is added without this call."""
-        skill, evidence, group = str(skill or "").strip(), str(evidence or "").strip(), str(group or "").strip()
-        if not (2 <= len(skill) <= 60) or "\n" in skill:
-            return {"ok": False, "error": "Write the skill as a short name, for example Swift."}
-        if len(evidence) < 20:
-            return {"ok": False, "error": "Say in a sentence where you used it (at least 20 characters). It is kept as your own evidence."}
-        if len(evidence) > 500 or len(group) > 60:
-            return {"ok": False, "error": "Keep the sentence under 500 characters."}
+        from services import cv_master
         ws = workspace_dir()
         prof = self._read_profile(ws)
         if not prof.get("candidate"):
             return {"ok": False, "error": "Build your profile first."}
-        items = [i for i in prof["candidate"].get("confirmed_experience") or [] if str(i.get("skill", "")).lower() != skill.lower()]
-        items.append({"skill": skill, "evidence": evidence, "group": group, "confirmed_on": date.today().isoformat()})
-        prof["candidate"]["confirmed_experience"] = items
+        ok, error, items = cv_master.add_confirmed_experience(prof["candidate"], skill, evidence, group)
+        if not ok:
+            return {"ok": False, "error": error}
         self._write_profile(ws, prof)
         return {"ok": True, "items": items}
 

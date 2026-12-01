@@ -68,3 +68,9 @@ def test_apply_and_docs_panes_are_even():
 def test_pack_rows_are_clickable_through_the_delegated_handler():
     # The rows are divs (they hold a checkbox), so the click handler must match them explicitly.
     assert '[data-doc-sel]' in APP_JS.split('document.addEventListener("click", async')[1][:200]
+
+
+def test_latex_preview_recompiles_while_you_type_without_losing_the_cursor():
+    assert 'e.target.id === "cv-tex"' in APP_JS and "scheduleLatexPreview" in APP_JS
+    assert "setTimeout(async () =>" in APP_JS and "}, 1500)" in APP_JS            # waits for a pause in typing
+    assert 'id="latex-out"' in APP_JS and "latexSeq" in APP_JS                    # only the output area is redrawn; stale results dropped

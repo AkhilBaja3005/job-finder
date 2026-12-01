@@ -78,3 +78,40 @@ def test_server_imports_without_the_repo_root_package():
     r = subprocess.run([sys.executable, "-I", "-c", code, str(ROOT / "backend")], capture_output=True, text=True,
                        cwd=str(ROOT / "backend" / "tests"), timeout=120)
     assert r.returncode == 0, r.stderr[-800:]
+
+
+def test_add_confirmed_experience_enforces_the_same_rules_everywhere():
+    from backend.services import cv_master
+    cand = {"confirmed_experience": [{"skill": "swift", "evidence": "old"}]}
+    ok, err, items = cv_master.add_confirmed_experience(cand, "Swift", "Built two iOS apps in Swift at my internship.")
+    assert ok and err == "" and len(items) == 1 and items[0]["skill"] == "Swift"      # replaced, not duplicated
+    assert cand["confirmed_experience"] == items
+    for skill, ev in (("x", "Built two iOS apps in Swift"), ("Swift", "short"), ("Swift", "y" * 501), ("a\nb", "Built two iOS apps in Swift")):
+        ok, err, _ = cv_master.add_confirmed_experience({}, skill, ev)
+        assert not ok and err
+
+
+def test_confirm_experience_endpoint_saves_to_the_session_profile(monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from routes import ai_routes
+    store = {"data": {"name": "A", "core_skills": ["Python"]}, "path": ""}
+    monkeypatch.setattr(ai_routes, "get_session_data", lambda token: store)
+    saved = {}
+    monkeypatch.setattr(ai_routes, "set_session_data", lambda token, data, path: saved.update(data=data))
+    monkeypatch.setattr(ai_routes, "_check_rate_limit", lambda *a, **k: None)
+    app = FastAPI()
+    app.include_router(ai_routes.router)
+    c = TestClient(app)
+    r = c.post("/confirm_experience", json={"skill": "Swift", "evidence": "Built two iOS apps in Swift at my internship."},
+               headers={"Authorization": "Bearer t"})
+    assert r.status_code == 200 and r.json()["ok"] and saved["data"]["confirmed_experience"][0]["skill"] == "Swift"
+    assert c.post("/confirm_experience", json={"skill": "Swift", "evidence": "nope"}).status_code == 400
+    store["data"] = {}
+    assert c.post("/confirm_experience", json={"skill": "Swift", "evidence": "Built two iOS apps in Swift at my internship."}).status_code == 400
+
+
+def test_website_panel_has_the_i_have_this_flow():
+    comp = (ROOT / "frontend" / "src" / "components" / "EvidenceRiskPanel.jsx").read_text(encoding="utf-8")
+    assert "I have this" in comp and "onConfirm" in comp and "MIN_EVIDENCE = 20" in comp
+    assert "/confirm_experience" in (ROOT / "frontend" / "src" / "App.jsx").read_text(encoding="utf-8")
