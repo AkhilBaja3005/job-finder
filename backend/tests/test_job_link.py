@@ -97,6 +97,7 @@ def test_panel_api_add_job_links_lands_in_review(tmp_path, monkeypatch):
     import scan_panel
     from services import searches
 
+    monkeypatch.setattr(scan_panel, "GATE_ENABLED", False)  # the sign-in lock is covered by test_mac_app
     monkeypatch.setattr(scan_panel, "workspace_dir", lambda: tmp_path)
     monkeypatch.setenv("JOB_FINDER_ROOT", str(tmp_path))
     _patch(monkeypatch, {"title": "ML Intern", "company": "Acme", "description": JD})
@@ -106,6 +107,7 @@ def test_panel_api_add_job_links_lands_in_review(tmp_path, monkeypatch):
 
     assert api.add_job_links("   ")["ok"] is False
     res = api.add_job_links("https://acme.io/jobs/9\nhttps://acme.io/jobs/9")
-    assert res["ok"] and res["added"] == 1 and res["search"] == "ai-intern"
+    assert res["ok"], res
+    assert res["added"] == 1 and res["search"] == "ai-intern"
     jobs = api.list_jobs("ai-intern")["jobs"]
     assert len(jobs) == 1 and jobs[0]["role"] == "ML Intern" and jobs[0]["approved"] is False
