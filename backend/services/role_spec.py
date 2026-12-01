@@ -400,7 +400,10 @@ class RoleSpec:
         if self._topic_re or self._group_res:
             if self._topic_in_title(title):
                 return True, "title match"
-            if self.loose and description and self._topic_re:
+            # A posting whose title has the right level word ("... Intern") but a generic name ("Data and Technology Intern",
+            # "Summer Intern 2027") is rescued when its own description is clearly about the topic. Loose mode does this for
+            # every title; strict mode only trusts a real description (a one-line listing stub proves nothing).
+            if self._topic_re and description and (self.loose or len(description) >= 300):
                 hits = len(self._topic_re.findall(description[:4000]))
                 if hits >= 3:
                     return True, f"description mentions topic {hits}x"

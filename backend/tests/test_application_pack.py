@@ -282,3 +282,16 @@ def test_contact_line_has_no_empty_separators():
     cv["phone"], cv["links"] = "+44 7000 000000", []
     html = ap.render_cv_html(cv)
     assert "t@example.org | +44 7000 000000" in html and "| </div>" not in html.replace("\n", " ").replace("  ", " ")
+
+
+def test_a_lock_left_by_a_stopped_run_does_not_block_the_next_run(tmp_path):
+    lock = tmp_path / ".tailor.lock"
+    lock.write_text("999999")                       # no such process: the run that made it was stopped
+    ap._remove_stale_lock(str(tmp_path))
+    assert not lock.exists()
+    lock.write_text(str(os.getpid()))                # held by this process (another pack thread): keep it
+    ap._remove_stale_lock(str(tmp_path))
+    assert lock.exists()
+    lock.write_text("not a pid")                     # unreadable: treated as left over
+    ap._remove_stale_lock(str(tmp_path))
+    assert not lock.exists()

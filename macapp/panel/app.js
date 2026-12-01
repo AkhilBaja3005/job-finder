@@ -376,7 +376,7 @@
 
     $("#view").innerHTML = head("Search", "Discover and score jobs into your search workbook." + usageNote(), '<span id="run-btn">' + scanButton() + "</span>") +
       nextBannerHtml() +
-      '<div class="scroll"><div class="stack wide">' + checklist() + profileCard() + addLinkCard() + '<div class="cols">' +
+      '<div class="scroll"><div class="stack wide fill-page">' + checklist() + profileCard() + addLinkCard() + '<div class="cols fill">' +
       '<section class="card card-pad form" aria-label="Search settings">' +
         savedChips +
         '<div class="field"><label>Topics or roles</label>' + tagsInput("topics", f.topics, "Add a topic or role and press Return") + '<div class="help">Add one or more roles/topics. Every search gets its own Excel workbook.</div></div>' +
@@ -427,13 +427,14 @@
     const dot = $("#run-dot"); dot.className = "dot" + (active && r.running ? " good pulse" : "");
     $("#run-state").textContent = !active ? "Ready" : r.running ? "Running" : r.started ? (r.exit === 0 || r.exit === null ? "Finished" : "Ended with an error") : "Ready";
     $("#run-detail").textContent = !active ? "Nothing is running." : r.running
-      ? (c.found ? "Item " + c.position + " of " + c.found : "Working…")
+      ? ((c.kept || c.found) ? "Item " + c.position + " of " + (c.kept || c.found) : "Working…")
       : r.started ? (r.kind === "apply" ? (S.apply.mode === "preview" ? "Preview complete (stopped before Submit)" : plural(c.submitted, "application") + " submitted") : "Complete") : "Nothing is running.";
     const bar = $("#run-bar");
     if (bar) {
-      bar.classList.toggle("indeterminate", active && r.running && !c.found);
+      const total = c.kept || c.found;
+      bar.classList.toggle("indeterminate", active && r.running && !total);
       if (active && !r.running && r.started) $("i", bar).style.width = "100%";
-      else if (active && c.found) $("i", bar).style.width = Math.min(100, Math.round((c.position / c.found) * 100)) + "%";
+      else if (active && total) $("i", bar).style.width = Math.min(100, Math.round((c.position / total) * 100)) + "%";
       else $("i", bar).style.width = "0";
     }
     if ($("#t-found")) $("#t-found").textContent = active ? c.found : 0;
@@ -958,7 +959,7 @@
 
     $("#view").innerHTML = head("Apply", (jobs ? plural(jobs.length, "signed-off job") : "Loading…") + (cap.limit ? " · Daily cap " + cap.used + "/" + cap.limit : " · " + cap.used + " applied today"), '<span id="run-btn">' + applyButton() + "</span>") +
       nextBannerHtml() +
-      '<div class="scroll"><div class="stack wide">' +
+      '<div class="scroll"><div class="stack wide fill-page">' +
       '<section class="card card-pad form">' +
         preflightHtml +
         '<div class="cap-bar"><span class="label">Daily cap</span><div class="progress"><i style="width:' + pct + '%"></i></div>' +
@@ -973,7 +974,7 @@
           '<div class="field"><span class="label">Browser</span><label class="row-between" style="font-weight:400;color:var(--text)"><span>Hide while running</span><span class="switch"><input type="checkbox" id="ap-headless"' + (ap.headless ? " checked" : "") + '><i></i></span></label></div></div>' +
         "</div>" +
       "</section>" +
-      '<div class="cols">' +
+      '<div class="cols fill">' +
         '<section class="card" aria-label="Signed-off queue"><div class="card-head"><h2>Ready to apply</h2><span class="sub">Signed-off jobs only</span></div>' + queueHtml + "</section>" +
         '<section class="card act-card" aria-label="Apply activity"><div class="card-head"><h2>Activity</h2><div class="right"><button class="btn quiet" data-act="copy-log">Copy</button></div></div>' +
           '<div class="card-pad"><div class="status-line"><span class="dot" id="run-dot"></span><span class="state" id="run-state"></span><span class="detail" id="run-detail"></span></div>' +

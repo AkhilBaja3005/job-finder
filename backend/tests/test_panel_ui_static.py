@@ -56,7 +56,12 @@ def test_pack_header_has_primary_action_menu_and_links():
 
 def test_table_pages_share_the_full_content_width():
     assert ".stack.wide" in CSS
-    assert APP_JS.count('class="stack wide"') >= 5
+    assert APP_JS.count('class="stack wide"') + APP_JS.count('class="stack wide fill-page"') >= 6
+
+
+def test_search_and_apply_panes_run_to_the_bottom():
+    assert APP_JS.count('class="stack wide fill-page"') == 2 and APP_JS.count('class="cols fill"') == 2
+    assert ".stack.fill-page > .cols.fill" in CSS and ":has(> .stack.fill-page)" in CSS
 
 
 def test_apply_and_docs_panes_are_even():
