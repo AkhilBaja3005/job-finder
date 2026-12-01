@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any, Deque, Dict, List, Optional
 
 import platform_support
+import watchlist
 
 APP_NAME = "Job Finder"
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07")
@@ -1322,6 +1323,7 @@ class Api:
         self._window: Any = None
         self._synced_after_run = True  # nothing to sync until a run has been started
         self._notified = True
+        self._watch_checked = True
         self._browser: Dict[str, Any] = {"installing": False, "error": ""}
         self._launcher = launcher
         self._dock: Any = None
@@ -1335,7 +1337,7 @@ class Api:
             "workspace": str(ws), "prefs": read_preferences(ws), "keys": key_status(ws), "portal_password": portal_password_status(ws),
             "running": self._runner.running, "version": _app_version(), "platform": platform_support.NAME, "mailbox": mailbox_status(ws), "stages": stage_counts(read_tracker(ws, 5000)), "usage_today": usage_today_for(ws), "cloud": cloud_status(ws), "session": {**session_status(ws), "signing_in": _signin_state.get("state") == "waiting", "error": _signin_state.get("error", "") if _signin_state.get("state") == "error" else ""}, "profile_check": profile_check(ws), "about_you": _about_state(ws),
             "browser": {"ready": browser_ready(), **self._browser}, "boards": boards_status(ws),
-            "app_prefs": load_app_prefs(), "chrome_found": chrome_found(),
+            "app_prefs": load_app_prefs(), "watchlist": watchlist.parse_names(load_app_config().get("watchlist") or []), "chrome_found": chrome_found(),
             "update": _cached_update_state(),
             "saved_answers_count": self._saved_answers_count(ws),
         }
@@ -1528,6 +1530,7 @@ class Api:
         result = self._runner.start(build_scan_args(form), {**build_run_env(form, ws), **self._dock_env()}, ws, "scan")
         self._synced_after_run = not result.get("ok")
         self._notified = not result.get("ok")
+        self._watch_checked = not result.get("ok")
         return result
 
     def run_command(self, name: str, extra: Optional[List[str]] = None) -> Dict[str, Any]:
@@ -1562,11 +1565,45 @@ class Api:
             self._notified = True
             counts = result["counts"]
             notify("Job Finder", f"Run finished: {counts['submitted']} submitted, {counts['needs_review']} to review." if result["exit_code"] in (0, None) else "The run ended with an error.")
+        if not result["running"] and not self._watch_checked and result.get("title") == "scan":
+            self._watch_checked = True
+            self._alert_watchlist()
         if not result["running"] and not self._synced_after_run:
             self._synced_after_run = True  # once per run
             if (account_secret(workspace_dir()) or mailbox_status(workspace_dir())["configured"]) and result.get("title") == "scan":
                 threading.Thread(target=self._sync_and_report, daemon=True).start()
         return result
+
+    def _alert_watchlist(self) -> None:
+        """System notification for new jobs at watched companies; each job alerts once."""
+        try:
+            cfg = load_app_config()
+            names = cfg.get("watchlist") or []
+            if not names:
+                return
+            ws = workspace_dir()
+            with self._ws_env(ws):
+                from services import searches
+                from services.excel_tracker import ExcelTracker
+                s = searches.resolve_current()
+                rows = ExcelTracker(s.scanned).rows() if s.exists else []
+            seen = cfg.get("watch_seen") or []
+            hits = watchlist.new_hits(rows, names, seen)
+            if hits:
+                notify("Job Finder: watched company", watchlist.alert_text(hits))
+                cfg["watch_seen"] = (seen + [str(h.get("Job URL")) for h in hits])[-2000:]
+                save_app_config(cfg)
+        except Exception:
+            log.debug("watchlist alert failed", exc_info=True)
+
+    def get_watchlist(self) -> Dict[str, Any]:
+        return {"ok": True, "companies": watchlist.parse_names(load_app_config().get("watchlist") or [])}
+
+    def save_watchlist(self, text: Any) -> Dict[str, Any]:
+        config = load_app_config()
+        config["watchlist"] = watchlist.parse_names(text)
+        save_app_config(config)
+        return {"ok": True, "companies": config["watchlist"]}
 
     def _sync_and_report(self) -> None:
         ws = workspace_dir()
@@ -1630,6 +1667,10 @@ class Api:
             "match": str(r.get("Match") or ""),
             "closing": str(r.get("Closing Date") or "").replace(" 00:00:00", ""),
             "url": str(r.get("Job URL") or ""),
+            "salary": str(r.get("Salary") or ""),
+            "sponsorship": str(r.get("Sponsorship") or ""),
+            "uk_sponsor": str(r.get("UK Sponsor") or ""),
+            "watch": watchlist.is_watched(str(r.get("Company") or ""), load_app_config().get("watchlist") or []),
             "approved": str(r.get("Approve") or "").strip().lower() == "yes" or str(r.get("Status") or "") == "Approved",
         }
 

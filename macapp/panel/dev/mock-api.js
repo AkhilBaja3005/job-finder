@@ -35,11 +35,12 @@
     { name: "cyber-grad", topic: "cyber security", level: "graduate", location: "Manchester, UK", jobs: 19, updated: "2026-11-26" },
     { name: "ml-all", topic: "machine learning", level: "all", location: "London", jobs: 31, updated: "2026-11-25" },
   ];
+  let mockWatchlist = ["DeepMind", "Monzo"];
   let currentSearch = searches.length ? searches[0].name : "";
 
   const mockJobs = empty ? [] : [
-    { id: "12", role: "AI Engineer Intern", company: "Acme AI", level: "intern", years: "not stated", fit: 91, scored_by: "AI", platform: "LinkedIn", match: "Core", closing: "2026-12-03", url: "https://example.com/jobs/12", approved: true },
-    { id: "13", role: "Machine Learning Intern", company: "DeepMind", level: "intern", years: "not stated", fit: 88, scored_by: "Keyword", platform: "Greenhouse", match: "Core", closing: "2026-12-20", url: "https://example.com/jobs/13", approved: true },
+    { id: "12", role: "AI Engineer Intern", company: "Acme AI", salary: "£35,000-£40,000 a year", sponsorship: "No sponsorship", uk_sponsor: "", watch: false, level: "intern", years: "not stated", fit: 91, scored_by: "AI", platform: "LinkedIn", match: "Core", closing: "2026-12-03", url: "https://example.com/jobs/12", approved: true },
+    { id: "13", role: "Machine Learning Intern", company: "DeepMind", salary: "", sponsorship: "Sponsorship offered", uk_sponsor: "Yes", watch: true, level: "intern", years: "not stated", fit: 88, scored_by: "Keyword", platform: "Greenhouse", match: "Core", closing: "2026-12-20", url: "https://example.com/jobs/13", approved: true },
     { id: "14", role: "Applied Scientist Intern", company: "Cohere", level: "intern", years: "0-1", fit: 84, scored_by: "AI", platform: "Lever", match: "Core", closing: "2026-12-10", url: "https://example.com/jobs/14", approved: true },
     { id: "15", role: "Data Science Summer Intern", company: "Revolut", level: "intern", years: "not stated", fit: 79, scored_by: "Keyword", platform: "Indeed", match: "Related", closing: "2027-01-05", url: "https://example.com/jobs/15", approved: true },
     { id: "16", role: "AI Safety Research Intern", company: "Faculty", level: "intern", years: "not stated", fit: 82, scored_by: "AI", platform: "Pasted link", match: "Core", closing: "2026-12-18", url: "https://example.com/jobs/16", approved: false },
@@ -139,7 +140,7 @@ Applied AI/ML engineer with 3+ years of experience building production GenAI and
 
   const state = {
     workspace: "/Users/akhil/Documents/Job Finder", version: "1.9.1", running: false, chrome_found: true,
-    app_prefs: { primary_ai: "auto", headless: false, dock_browser: false, tour_done: true },
+    watchlist: ["DeepMind", "Monzo"], app_prefs: { primary_ai: "auto", headless: false, dock_browser: false, tour_done: true },
     cloud: { configured: true, connected: true, email: "me@example.com", kind: "google" },
     browser: { ready: !q.has("browser"), installing: false, error: "" },
     boards: { ready: !q.has("fresh"), updated: q.has("fresh") ? "" : "2026-11-27" },
@@ -192,11 +193,13 @@ Applied AI/ML engineer with 3+ years of experience building production GenAI and
       return { ok: true, jobs: mockJobs.map((j) => ({ ...j })) };
     },
     add_job_links: async (text) => {
+      const retried = (window.__retried = window.__retried || new Set());
       await wait(900);
       const links = String(text || "").split(/\s+/).filter(Boolean);
       const results = links.map((u, i) => {
-        if (!/^https?:\/\//.test(u)) return { url: u, status: "error", error: "Not a usable link: not an http(s) address" };
-        if (/blocked/.test(u)) return { url: u, status: "error", error: "The site blocked the read. Open it in Chrome and add the job by hand." };
+        if (!/^https?:\/\//.test(u)) return { url: u, status: "error", reason: "invalid_link", retry: false, error: "Not a usable link: not an http(s) address" };
+        if (/blocked/.test(u)) return { url: u, status: "error", reason: "blocked", retry: false, error: "The site blocked the read. Open it in Chrome and add the job by hand." };
+        if (/flaky/.test(u) && !retried.has(u)) { retried.add(u); return { url: u, status: "error", reason: "timeout", retry: true, error: "The page took too long to load. Try again." }; }
         if (mockJobs.some((j) => j.url === u)) return { url: u, status: "duplicate", title: "Already in the list", company: "" };
         const id = String(100 + mockJobs.length + i);
         const job = { id, role: "Pasted Role " + id, company: "Example Co", level: "intern", years: "not stated", fit: 80, scored_by: "AI", match: "", closing: "", url: u, approved: false };
@@ -205,6 +208,8 @@ Applied AI/ML engineer with 3+ years of experience building production GenAI and
       });
       return { ok: true, results, added: results.filter((r) => r.status === "added").length, search: currentSearch };
     },
+    get_watchlist: async () => ({ ok: true, companies: mockWatchlist.slice() }),
+    save_watchlist: async (text) => { mockWatchlist = String(text || "").split(/[,\n]/).map((x) => x.trim()).filter(Boolean); return { ok: true, companies: mockWatchlist.slice() }; },
     approve_jobs: async (payload) => {
       let count = 0;
       if (payload && Array.isArray(payload.ids)) {

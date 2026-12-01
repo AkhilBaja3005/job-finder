@@ -30,7 +30,7 @@
       counts: { found: 0, position: 0, submitted: 0, needs_review: 0, skipped: 0 },
       exit: null, started: false, appliedRows: [],
     },
-    review: Object.assign({ jobs: null, loading: false, filter: "all", query: "", selected: new Set(), minAts: 75, search: "", sort: { key: "", dir: "desc" }, platform: "", cursor: -1 }, loadReviewPrefs()),
+    review: Object.assign({ jobs: null, loading: false, filter: "all", terms: "", query: "", selected: new Set(), minAts: 75, search: "", sort: { key: "", dir: "desc" }, platform: "", cursor: -1 }, loadReviewPrefs()),
     packs: { list: null, loading: false, selected: new Set() },
     docs: { packs: null, selectedId: null, tab: "review", data: null, loading: false },
     apply: { jobs: null, cap: { used: 0, limit: 20 }, loading: false, mode: "preview", limit: 5, headless: false, results: [] },
@@ -325,14 +325,21 @@
     }
   }
 
+  const AL_REASON = { invalid_link: "Bad link", timeout: "Timed out", unreachable: "Unreachable", blocked: "Blocked", rate_limited: "Rate limited", no_description: "No description" };
   function addLinkCard() {
     const a = S.addLink;
-    const rows = a.results.map((r) => '<div class="al-row ' + r.status + '"><span class="al-tag">' + (r.status === "added" ? "Added" : r.status === "duplicate" ? "Already there" : "Failed") + '</span><span class="al-main">' +
+    const rows = a.results.map((r) => '<div class="al-row ' + r.status + '"><span class="al-tag">' + (r.status === "added" ? "Added" : r.status === "duplicate" ? "Already there" : (AL_REASON[r.reason] || "Failed")) + '</span><span class="al-main">' +
       (r.status === "error" ? esc(r.error || "Could not add") : esc((r.title || "Job") + (r.company ? " · " + r.company : "")) + (r.fit ? " · fit " + r.fit : "")) + '</span><span class="al-url">' + esc(r.url) + "</span></div>").join("");
+    const n = (st) => a.results.filter((r) => r.status === st).length;
+    const retryable = a.results.filter((r) => r.status === "error" && r.retry);
+    const summary = a.results.length > 1
+      ? '<p class="help" role="status">' + n("added") + " added, " + n("duplicate") + " already there, " + n("error") + " failed" +
+        (retryable.length ? '. <button type="button" class="btn quiet" data-act="retry-links"' + (a.busy ? " disabled" : "") + ">Retry failed (" + retryable.length + ")</button>" : "") + "</p>"
+      : "";
     return '<section class="card card-pad add-link" aria-label="Add a job link"><div class="al-head"><h2>Add a job link</h2><span class="help">Paste one or more posting links (one per line). Each is read, scored and added to this search for you to review.</span></div>' +
       '<div class="al-form"><textarea class="input" id="al-text" rows="2" placeholder="Paste a job posting link" spellcheck="false"' + (a.busy ? " disabled" : "") + ">" + esc(a.text) + "</textarea>" +
       '<button type="button" class="btn primary" data-act="add-links"' + (a.busy ? " disabled" : "") + ">" + (a.busy ? "Reading…" : "Add") + "</button></div>" +
-      (rows ? '<div class="al-results">' + rows + "</div>" : "") + "</section>";
+      summary + (rows ? '<div class="al-results">' + rows + "</div>" : "") + "</section>";
   }
 
   // The part of the LaTeX editor that changes while you type (warnings, size, preview): redrawn on its own so the cursor stays put.
@@ -569,6 +576,10 @@
     if (rv.platform) jobs = jobs.filter((j) => (j.platform || "") === rv.platform);
     if (rv.filter === "pending") jobs = jobs.filter((j) => !j.approved);
     else if (rv.filter === "approved") jobs = jobs.filter((j) => j.approved);
+    if (rv.terms === "watch") jobs = jobs.filter((j) => j.watch);
+    else if (rv.terms === "nosponsor") jobs = jobs.filter((j) => j.sponsorship !== "No sponsorship");
+    else if (rv.terms === "sponsor") jobs = jobs.filter((j) => j.sponsorship === "Sponsorship offered" || j.uk_sponsor === "Yes");
+    else if (rv.terms === "salary") jobs = jobs.filter((j) => j.salary);
     const q = rv.query.trim().toLowerCase();
     if (q) jobs = jobs.filter((j) => (j.company + " " + j.role + " " + j.level + " " + (j.platform || "")).toLowerCase().includes(q));
     if (rv.sort.key && SORTERS[rv.sort.key]) { const f = SORTERS[rv.sort.key], dir = rv.sort.dir === "asc" ? 1 : -1; jobs = jobs.slice().sort((a, b) => dir * f(a, b)); }
@@ -609,6 +620,8 @@
           [["all", "All"], ["pending", "Pending"], ["approved", "Approved"]].map(([v, l]) => '<button type="button" data-rev-filter="' + v + '" aria-pressed="' + (rv.filter === v) + '">' + l + "</button>").join("") +
         "</div>" +
         platformSelectHtml() +
+        '<select class="select" id="rev-terms" aria-label="Pay and sponsorship filter" style="width:auto">' +
+          [["", "Any pay or visa"], ["watch", "Watchlist companies"], ["nosponsor", "Hide 'No sponsorship'"], ["sponsor", "Sponsors only"], ["salary", "Pay stated"]].map(([v, l]) => '<option value="' + v + '"' + (rv.terms === v ? " selected" : "") + ">" + l + "</option>").join("") + "</select>" +
         '<div style="margin-left:auto;display:flex;gap:8px">' +
           '<button class="btn" data-act="export-jobs" title="Save this list as a CSV in Downloads">Export CSV</button>' +
           '<button class="btn" data-act="approve-selected"' + (rv.selected.size ? "" : " disabled") + ">Approve selected</button>" +
@@ -638,16 +651,18 @@
     const allChecked = jobs.length > 0 && jobs.every((j) => rv.selected.has(j.id));
     body.innerHTML = '<div class="table-wrap"><table><thead><tr>' +
       '<th class="chk-col"><input type="checkbox" id="rev-all"' + (allChecked ? " checked" : "") + ' aria-label="Select all"></th>' +
-      sortTh("company", "Job") + sortTh("platform", "Platform") + '<th>Match</th>' + sortTh("fit", "Fit") + sortTh("closing", "Closing") + '<th>Status</th><th aria-label="Actions"></th></tr></thead><tbody>' +
+      sortTh("company", "Job") + sortTh("platform", "Platform") + '<th>Match</th>' + sortTh("fit", "Fit") + '<th>Pay</th><th>Visa</th>' + sortTh("closing", "Closing") + '<th>Status</th><th aria-label="Actions"></th></tr></thead><tbody>' +
       jobs.map((j) => {
         const fit = Number(j.fit) || 0;
         const matchKind = /core/i.test(j.match) ? "accent" : "";
         return '<tr' + (jobs[rv.cursor] === j ? ' class="cursor"' : "") + ">" +
           '<td class="chk-col"><input type="checkbox" data-rev-chk="' + esc(j.id) + '"' + (rv.selected.has(j.id) ? " checked" : "") + ' aria-label="Select ' + esc(j.role) + '"></td>' +
-          '<td class="job"><div class="co">' + esc(j.company) + '</div><div class="ro">' + esc(j.role) + '<span class="src"> · ' + esc(j.level) + (j.years && j.years !== "not stated" ? " · " + esc(j.years) + " yrs" : "") + "</span></div></td>" +
+          '<td class="job"><div class="co">' + esc(j.company) + (j.watch ? ' <span title="On your watchlist">★</span>' : "") + '</div><div class="ro">' + esc(j.role) + '<span class="src"> · ' + esc(j.level) + (j.years && j.years !== "not stated" ? " · " + esc(j.years) + " yrs" : "") + "</span></div></td>" +
           '<td class="num">' + (j.platform ? esc(j.platform) : "—") + "</td>" +
           "<td>" + (j.match ? badge(j.match, matchKind) : "—") + "</td>" +
           '<td><span class="score num"><span class="bar"><i style="width:' + Math.min(100, fit) + '%"></i></span>' + fit + "%" + (j.scored_by ? '<span class="src' + (j.scored_by === "AI" ? " ai" : "") + '">' + esc(j.scored_by) + "</span>" : "") + "</span></td>" +
+          '<td class="num">' + (j.salary ? esc(j.salary) : "—") + "</td>" +
+          "<td>" + (j.sponsorship ? badge(j.sponsorship, j.sponsorship === "No sponsorship" ? "warn" : "good") : "") + (j.uk_sponsor === "Yes" ? badge("UK licensed", "good") : "") + (j.sponsorship || j.uk_sponsor === "Yes" ? "" : "—") + "</td>" +
           '<td class="num">' + (j.closing ? esc(j.closing) + (daysToClose(j) !== null && daysToClose(j) >= 0 && daysToClose(j) <= 3 ? " " + badge(daysToClose(j) === 0 ? "Today" : daysToClose(j) + "d left", "warn") : "") : "—") + "</td>" +
           "<td>" + badge(j.approved ? "Approved" : "Pending", j.approved ? "good" : "") + "</td>" +
           '<td class="acts">' +
@@ -1178,6 +1193,7 @@
         row("Portal sign-up password", "Optional. Used when a job portal (like Workday or Reed) requires creating an account or signing in with email + password. Stored in .env only.",
           (pp.set ? badge("Saved" + (pp.hint ? " ···" + pp.hint : ""), "good") : badge("Not set")) + '<button class="btn" data-act="edit-portal-pw">' + (pp.set ? "Replace…" : "Add password…") + "</button>", "c-portal-pw") +
         row("Page scraper browser", br.ready ? "Installed" : br.installing ? "Downloading, about 150 MB…" : (br.error ? esc(br.error) : "Needed for some job sources. Downloaded once."), br.ready ? badge("Ready", "good") : br.installing ? badge("Installing", "accent") : '<button class="btn" data-act="install-browser">' + icon("download") + "Install</button>") +
+        row("Company watchlist", (i.watchlist && i.watchlist.length) ? "Alerts you when a scan finds a role at: " + esc(i.watchlist.join(", ")) + "." : "Name companies you most want to work for. A scan alerts you when one of them has a new role.", '<span id="c-watch">' + ((i.watchlist && i.watchlist.length) ? badge(i.watchlist.length + " watched", "accent") : badge("None")) + '<button class="btn" data-act="edit-watchlist">Edit…</button></span>') +
         row("Company boards index", (i.boards && i.boards.indexing) ? (i.boards.total ? "Indexing company boards: " + i.boards.done + " / " + i.boards.total + "…" : "Indexing company boards in the background…") : (i.boards && i.boards.ready) ? "Indexed local Greenhouse/Lever/Ashby boards (updated " + esc(i.boards.updated) + ")." : "Not built yet. Indexes ~8,500 company boards for fast direct-link searches.", ((i.boards && i.boards.indexing) ? badge("Indexing", "accent") : (i.boards && i.boards.ready) ? badge("Ready", "good") : badge("Not built")) + '<button class="btn" data-act="refresh-boards"' + ((i.boards && i.boards.indexing) ? " disabled" : "") + ">" + icon("refresh") + "Refresh</button>") +
       "</section>" +
       '<div class="sect-title">About</div><section class="card">' +
@@ -1272,6 +1288,7 @@
       return;
     }
     if (t.id === "rev-platform") { S.review.platform = t.value; S.review.cursor = -1; saveReviewPrefs(); renderReviewBody(); return; }
+    if (t.id === "rev-terms") { S.review.terms = t.value; renderReviewBody(); return; }
     if (t.id === "rev-search") { S.review.search = t.value; S.review.selected.clear(); loadReview(); return; }
     if (t.id === "rev-all") {
       const jobs = filteredReviewJobs();
@@ -1478,15 +1495,19 @@
         }
         return;
       }
-      case "add-links": {
-        const ta = $("#al-text"); S.addLink.text = ta ? ta.value : S.addLink.text;
+      case "add-links":
+      case "retry-links": {
+        const ta = $("#al-text");
+        if (d.act === "retry-links") S.addLink.text = S.addLink.results.filter((x) => x.status === "error" && x.retry).map((x) => x.url).join("\n");
+        else S.addLink.text = ta ? ta.value : S.addLink.text;
         if (!S.addLink.text.trim()) { toast("Paste a job link first.", "bad"); return; }
-        S.addLink.busy = true; S.addLink.results = []; renderSearch();
+        const prev = d.act === "retry-links" ? S.addLink.results.filter((x) => !(x.status === "error" && x.retry)) : [];
+        S.addLink.busy = true; S.addLink.results = prev; renderSearch();
         const r = await call("add_job_links", S.addLink.text, S.form.search || null);
         S.addLink.busy = false;
         if (r && r.ok) {
-          S.addLink.results = r.results || [];
-          S.addLink.text = S.addLink.results.filter((x) => x.status === "error").map((x) => x.url).join("\n");
+          S.addLink.results = prev.concat(r.results || []);
+          S.addLink.text = S.addLink.results.filter((x) => x.status === "error" && !x.retry).map((x) => x.url).join("\n");
           await loadSearches(); await refreshNextStep();
           toast(r.added ? plural(r.added, "job") + " added. Find " + (r.added === 1 ? "it" : "them") + " in Review." : "Nothing was added.", r.added ? undefined : "bad");
         } else toast((r && r.error) || "Could not add the link.", "bad");
@@ -1611,6 +1632,8 @@
         return;
       }
       case "cancel-key": return renderSettings();
+      case "edit-watchlist": { const ctl = $("#c-watch"); if (!ctl) return; ctl.innerHTML = '<span class="keybox"><textarea class="input" id="wl-text" rows="3" placeholder="One company per line" spellcheck="false" aria-label="Watched companies">' + esc(((S.info || {}).watchlist || []).join("\n")) + '</textarea><button class="btn primary" data-act="save-watchlist">Save</button><button class="btn" data-act="cancel-key">Cancel</button></span>'; $("#wl-text").focus(); return; }
+      case "save-watchlist": { const r = await call("save_watchlist", ($("#wl-text") || {}).value || ""); if (r && r.ok) { toast(r.companies.length ? "Watching " + plural(r.companies.length, "company") + "." : "Watchlist cleared."); await refreshInfo(); renderSettings(); } return; }
       case "edit-portal-pw": { const ctl = $("#c-portal-pw"); if (!ctl) return; ctl.innerHTML = '<span class="keybox"><input class="input" type="password" id="ki-portal-pw" placeholder="Portal sign-up password" autocomplete="off" spellcheck="false" aria-label="Portal sign-up password"><button class="btn primary" data-act="save-portal-pw">Save</button><button class="btn" data-act="cancel-key">Cancel</button></span>'; $("#ki-portal-pw").focus(); return; }
       case "save-portal-pw": { const r = await call("save_portal_password", ($("#ki-portal-pw") || {}).value || ""); if (r && r.ok) { toast("Portal password saved."); await refreshInfo(); renderSettings(); } return; }
       case "google-signin": { S.gateError = ""; const r = await call("google_sign_in"); if (r && r.ok) { await refreshInfo(); renderShell(); watchSignIn(); } return; }
