@@ -20,6 +20,26 @@ document.addEventListener("DOMContentLoaded", () => {
   const alignFlagsBox = document.getElementById("align-flags-box");
   const alignFlags = document.getElementById("align-flags");
   const missingSkillsSection = document.getElementById("missing-skills-section");
+  // Evidence & Risk: what the CV can prove for this job, what it cannot, and what could block the application.
+  function renderEvidenceRisk(panel) {
+    const sec = document.getElementById("evidence-section");
+    const box = document.getElementById("evidence-container");
+    const cov = document.getElementById("evidence-coverage");
+    if (!sec || !box) return;
+    const found = (panel && panel.keywords_found) || [];
+    const missing = (panel && panel.keywords_missing) || [];
+    const risks = (panel && panel.risks) || [];
+    if (!found.length && !missing.length && !risks.length) { sec.style.display = "none"; return; }
+    const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    const ev = panel.evidence || {};
+    const group = (title, color, items, withSnippet) => !items.length ? "" :
+      `<div style="margin-top:6px"><div style="font-size:9px;font-weight:700;color:${color};text-transform:uppercase">${title} (${items.length})</div>` +
+      items.slice(0, 10).map((t) => `<div style="font-size:10.5px;margin:2px 0">${esc(t)}${withSnippet && ev[t] ? ` <span style="color:#94a3b8">— ${esc(ev[t]).slice(0, 110)}</span>` : ""}</div>`).join("") + "</div>";
+    box.innerHTML = group("Risks", "#fca5a5", risks, false) + group("Evidenced in your CV", "#34d399", found, true) + group("No evidence", "#fbbf24", missing, false);
+    if (cov) cov.textContent = panel.coverage ? `· ${panel.coverage}` : "";
+    sec.style.display = "block";
+  }
+
   const missingSkillsContainer = document.getElementById("missing-skills-container");
 
   const previewWrapper = document.getElementById("text-preview-wrapper");
@@ -483,6 +503,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (alignDom && cachedAnalysis.domain) alignDom.textContent = cachedAnalysis.domain;
         if (alignVer && cachedAnalysis.verdict) alignVer.textContent = cachedAnalysis.verdict;
         if (alignCard) alignCard.style.display = "block";
+        renderEvidenceRisk(cachedAnalysis.evidencePanel);
         if (cachedAnalysis.flags && cachedAnalysis.flags !== "None detected" && alignFlagsBox && alignFlags) {
           alignFlags.textContent = cachedAnalysis.flags;
           alignFlagsBox.style.display = "block";
@@ -694,9 +715,12 @@ document.addEventListener("DOMContentLoaded", () => {
                       verdict: alignVer ? alignVer.textContent : "",
                       flags: alignFlags ? alignFlags.textContent : "",
                       missingSkills: missing || [],
+                      evidencePanel: (ev.analysis && ev.analysis.evidence_panel) || null,
                       url: details.url
                     }
                   });
+
+                  renderEvidenceRisk(ev.analysis && ev.analysis.evidence_panel);
 
                   if (missing.length > 0) {
                     window.selectedUserSkills = window.selectedUserSkills || new Set();
