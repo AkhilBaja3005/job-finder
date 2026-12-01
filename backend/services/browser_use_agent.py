@@ -1022,16 +1022,16 @@ def rotate_chrome_instance(headless: bool = False, max_tabs: Optional[int] = Non
     Returns the CDP URL of a Chrome instance with room for another application tab.
 
     Every tab stays open for review. When the current Chrome holds more than `max_tabs`
-    (default 6, env JOB_FINDER_MAX_TABS) tabs, a separate Chrome process is started on the
+    (default 40, env JOB_FINDER_MAX_TABS) tabs, a separate Chrome process is started on the
     next port with its own profile (seeded with the login state of the first one). Opening
     another window in the same Chrome does not help: browser-use sees every window's tabs
     over one connection, and around 50 tabs it fails with "EventBus at capacity".
     """
     if max_tabs is None:
         try:
-            max_tabs = int(os.getenv("JOB_FINDER_MAX_TABS", "6"))
+            max_tabs = int(os.getenv("JOB_FINDER_MAX_TABS", "40"))
         except ValueError:
-            max_tabs = 6
+            max_tabs = 40
     max_instances = 20
     for generation in range(max_instances):
         port = CDP_PORT + generation
