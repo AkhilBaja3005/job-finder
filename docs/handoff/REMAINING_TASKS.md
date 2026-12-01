@@ -60,7 +60,7 @@ Scoring and keys
 - [ ] Show the LinkedIn 429 cool-down countdown in the Run page.
 Apply and follow-up
 - [ ] Follow-up reminders at day 7 and day 14 after Apply, using reply detection; "snooze" and "mark replied".
-- [ ] Interview prep from the pack: likely questions per job from `jd_analyzer` and the Evidence panel; answers use only confirmed facts.
+- [x] Interview prep from the pack: likely questions per job from `jd_analyzer` and the Evidence panel; answers use only confirmed facts.
 - [ ] Per-application timeline (found, approved, pack built, applied, reply, interview, outcome).
 - [ ] Outcome tracking (rejected, interview, offer) and a simple "which platform / role level replies most" summary.
 - [ ] Duplicate-application guard across platforms (same company + title on LinkedIn and Greenhouse).
@@ -85,10 +85,10 @@ Quality and ops
 - [ ] Company watchlist: target companies; alert the day a matching role appears.
 - [ ] Weekly funnel dashboard (found, approved, applied, replied, interview); builds on outcome tracking in 6b.
 - [ ] Email-linked status: reply detection moves a row to Interview or Rejected automatically (owner confirms first N).
-- [ ] Calendar export (.ics) for closing dates and interview slots; optional Google / Apple Calendar.
-- [ ] Cover-letter variants: 2-3 tones per job; confirmed facts only.
+- [x] Calendar export (.ics) for closing dates and interview slots; optional Google / Apple Calendar.
+- [x] Cover-letter variants: 2-3 tones per job; confirmed facts only.
 - [ ] Recruiter and contact tracker per application (name, LinkedIn link, last contact).
-- [ ] Pack comparison: tailored CV vs master with changes highlighted before approval.
+- [x] Pack comparison: tailored CV vs master with changes highlighted before approval.
 - [x] Review keyboard shortcuts J/K/A/O (no help overlay yet).
 - [x] Export Review to CSV in Downloads (Applications export not done).
 - [ ] Persist theme and zoom per window.
@@ -111,6 +111,13 @@ Implementation order, each step its own PR:
 10. [ ] **Alerts and status.** Uptime monitor on `/healthz` and `/privacy.html`, alert on error rate and 429 rate, a status page. Cold-start / Space-down warning (the privacy-link failure came from downtime).
 11. [ ] **Graceful degradation.** When the backend is busy return a clear "try again" message; the extension and app retry with backoff and keep working offline where they can (desktop app already local-first).
 12. [ ] Owner: pick the budget and the host (upgraded Space vs VM), and own the Cloudflare account.
+
+## 6b-docs. Documents and packs (Agent)
+- [x] **6b.1 Pack comparison.** Documents, "Compare to master": tailored CV against the master, changed / moved / new / dropped bullets marked before sign-off (`Api.compare_pack_cv`, `pack_extras.compare_cv`).
+- [x] **6b.2 Cover-letter variants.** "Write 3 tones" on the Cover Letter tab; each goes through `validate_letter` and the generator's confirmed-facts profile; "Use this one" is refused if it holds a number the profile and posting lack (`Api.generate_letter_variants`, `choose_letter_variant`).
+- [x] **6b.3 Interview prep.** "Interview prep" tab: questions from `jd_analyzer` requirements and the Evidence check; notes are CV lines or confirmed sentences copied as written, gaps carry "do not claim it" (`Api.interview_prep`).
+- [x] **6b.4 Calendar export.** `Api.export_calendar` writes `~/Downloads/job-finder-calendar.ics` with closing dates (Review rows) and interview slots saved with `Api.set_interview_slot`.
+- Not verified in a browser: the dev preview pane stalled on a policy check this session; `app.js` and `mock-api.js` pass `node --check` only.
 
 ## 7. Rules that must not be broken
 - No invented facts on any CV or cover letter. A skill the resume lacks reaches a CV only through `Api.confirm_experience` (the owner's own sentence).

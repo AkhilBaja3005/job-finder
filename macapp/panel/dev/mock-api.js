@@ -290,6 +290,34 @@ Applied AI/ML engineer with 3+ years of experience building production GenAI and
     use_standard_cv_pdf: async (id) => { await wait(150); return { ok: true }; },
     import_latex_template: async () => ({ ok: true, path: "/tmp/custom_resume_template.tex" }),
     clear_latex_template: async () => ({ ok: true }),
+    compare_pack_cv: async (id) => {
+      await wait(80);
+      return { ok: true, change_count: 3, summary: { changed: true, master: "Applied AI/ML engineer with 3+ years of experience.", tailored: "Applied AI engineer building LLM agent workflows, 3+ years of experience." },
+        skills: { changed: true, added: [], removed: ["Swift"] },
+        roles: [{ company: "Acme", role: "Engineer", changed: true, bullets: [
+          { status: "changed", text: "Built 7 LangGraph agentic workflows in Python.", was: "Built multi-agent validation pipeline in Python." },
+          { status: "moved", text: "Wrote Python services for the data team.", was: "" },
+          { status: "dropped", text: "Maintained the office wiki.", was: "" }] }] };
+    },
+    list_letter_variants: async () => ({ ok: true, variants: [] }),
+    generate_letter_variants: async () => {
+      await wait(300);
+      return { ok: true, variants: [
+        { key: "direct", label: "Direct", text: "Dear Hiring Team,\n\nI built 7 LangGraph workflows at Acme. That is the work this role needs.", status: "success", warnings: [] },
+        { key: "warm", label: "Warm", text: "Dear Hiring Team,\n\nThank you for reading. At Acme I built 7 LangGraph workflows and enjoyed every one.", status: "success", warnings: [] },
+        { key: "brief", label: "Brief", text: "Dear Hiring Team,\n\n7 LangGraph workflows at Acme. Happy to talk.", status: "needs_review", warnings: ["Too short (11 words); aim for 250-350."] }] };
+    },
+    choose_letter_variant: async () => ({ ok: true }),
+    interview_prep: async () => {
+      await wait(100);
+      return { ok: true, questions: [
+        { q: "Tell me about your experience with Python.", topic: "Python", tier: "must_have", basis: "cv", note: "Built 7 LangGraph agentic workflows with 4 validation gates in Python." },
+        { q: "The role asks for Swift. How would you handle that gap?", topic: "Swift", tier: "nice_to_have", basis: "gap", note: "Not on your CV. Say so plainly and describe how you learn; do not claim it." },
+        { q: "Why this company?", topic: "motivation", tier: "general", basis: "gap", note: "Write your own reason. Nothing is pre-filled so nothing can be invented." }] };
+    },
+    list_interview_slots: async () => ({ ok: true, slots: [] }),
+    set_interview_slot: async (id, day, time, note) => ({ ok: true, slots: day ? [{ job_id: id, date: day, time, note }] : [] }),
+    export_calendar: async () => ({ ok: true, path: "/Users/you/Downloads/job-finder-calendar.ics", events: 2 }),
     pack_documents: async (id) => {
       await wait(80);
       const d = mockDocs[id];

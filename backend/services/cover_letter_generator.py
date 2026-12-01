@@ -25,6 +25,7 @@ logger = logging.getLogger(__name__)
 MIN_WORDS = 200
 MAX_WORDS = 380
 JD_CHAR_LIMIT = 6000
+DEFAULT_TONE = "professional, direct, technical"
 
 BANNED_PHRASES = (
     "i am writing to apply", "i am writing to express", "passionate about", "team player",
@@ -36,9 +37,9 @@ BANNED_PHRASES = (
 _TOP_LEVEL_FIELDS = (
     "name", "location", "notice_period", "work_authorization", "requires_sponsorship",
     "experience_summary", "summary", "core_skills", "skills", "certifications", "achievements",
-    "languages",
+    "languages", "confirmed_experience",
 )
-_EXPERIENCE_FIELDS = ("company", "role", "title", "start_date", "end_date", "location", "description", "achievements")
+_EXPERIENCE_FIELDS = ("company", "role", "title", "start_date", "end_date", "location", "description", "achievements", "highlights")
 _EDUCATION_FIELDS = ("institution", "school", "degree", "field", "start_date", "end_date", "grade")
 _PROJECT_FIELDS = ("name", "title", "description", "technologies", "tech", "impact", "highlights")
 
@@ -83,7 +84,7 @@ Description:
 
 <constraints>
 - Length: 250-350 words, 3-4 short paragraphs
-- Tone: professional, direct, technical
+- Tone: {tone}
 - Address to: Hiring Team
 - Practical details to mention if relevant: {practical_details}
 - Lead with results, not duties. Active voice, short sentences.
@@ -185,6 +186,7 @@ def generate_structured_cover_letter(
     candidate_profile: Dict[str, Any],
     company_context: Optional[str] = None,
     custom_api_key: Optional[str] = None,
+    tone: str = DEFAULT_TONE,
 ) -> Dict[str, Any]:
     """
     Returns {status, cover_letter, alternative_openings, gaps, warnings, full_output}.
@@ -205,7 +207,7 @@ def generate_structured_cover_letter(
         return COVER_LETTER_AGENT_PROMPT.format(
             job_title=job_title, company=company, job_description=jd,
             company_context=company_context or f"Target employer: {company}",
-            candidate_profile=profile_text, practical_details=practical,
+            candidate_profile=profile_text, practical_details=practical, tone=tone,
             feedback=f"\nFIX THESE PROBLEMS FROM YOUR PREVIOUS DRAFT:\n{feedback}\n" if feedback else "",
         )
 

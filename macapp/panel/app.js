@@ -753,6 +753,7 @@
     S.docs.loading = true;
     if (S.view === "documents") renderDocuments();
     const r = await call("pack_documents", id);
+    S.docs.extra = null;
     S.docs.data = r && r.ok ? r : null;
     const gp = await call("check_resume_gaps");
     S.docs.gaps = gp && gp.ok && gp.has_resume ? { numbers: gp.numbers || [], names: gp.names || [] } : null;
@@ -760,6 +761,25 @@
     S.docs.confirmed = cf && cf.ok ? cf.items || [] : [];
     S.docs.loading = false;
     if (S.view === "documents") renderDocuments();
+  }
+
+  /* per-pack extras: comparison, letter tones, interview prep, interview slot */
+  function xtra(id) {
+    if (!S.docs.extra || S.docs.extra.id !== id) S.docs.extra = { id: id };
+    return S.docs.extra;
+  }
+  async function loadDocExtra(id, tab) {
+    const x = xtra(id);
+    if (tab === "compare" && !x.compare) { x.compare = await call("compare_pack_cv", id); }
+    else if (tab === "prep" && !x.prep) {
+      x.prep = await call("interview_prep", id);
+      const sl = await call("list_interview_slots");
+      x.slot = sl && sl.ok ? (sl.slots || []).find((z) => String(z.job_id) === String(id)) || null : null;
+    } else if (tab === "cover" && !x.variants) {
+      const v = await call("list_letter_variants", id);
+      x.variants = v && v.ok ? v.variants || [] : [];
+    } else return;
+    if (S.view === "documents" && S.docs.selectedId === id) renderDocuments();
   }
 
   function renderDocuments() {
@@ -772,6 +792,7 @@
       ? '<button class="btn" data-act="signoff-ready"' + (prepBusy ? " disabled" : "") + ">" + icon("check") + "Sign off all ready (" + needsSignoff.length + ")</button>"
       : "";
     const prepBtn = '<div style="display:flex;gap:8px;align-items:center">' + signoffAllBtn +
+      '<button class="btn" data-act="export-calendar" title="Closing dates and interview slots, saved to Downloads">Export calendar</button>' +
       '<button class="btn primary" data-act="prepare-packs"' + (!(packs && packs.length) || prepBusy ? " disabled" : "") + ">" +
       icon("play") + (S.packs.selected.size ? "Prepare selected (" + S.packs.selected.size + ")" : unprepped.length ? "Prepare packs (" + unprepped.length + ")" : "Prepare all") + "</button></div>";
     const progressCard = (prepBusy || (S.run.started && S.run.kind === "prepare"))
@@ -791,7 +812,7 @@
       const doc = d.data;
       const isSigned = sel && sel.state === "signed_off";
       const signoffBlocked = doc && doc.signoff_allowed === false;
-      const tabs = [["review", "REVIEW.md"], ["evidence", "Evidence & Risk"], ["diff", "Diff & Revert"], ["cover", "Cover Letter"], ["fit", "Fit Analysis"], ["cv", "Tailored CV"]];
+      const tabs = [["review", "REVIEW.md"], ["evidence", "Evidence & Risk"], ["compare", "Compare to master"], ["diff", "Diff & Revert"], ["cover", "Cover Letter"], ["prep", "Interview prep"], ["fit", "Fit Analysis"], ["cv", "Tailored CV"]];
       let content = "";
       if (isUnprepared) {
         content = '<div style="padding:36px 20px;text-align:center">' +
@@ -852,10 +873,37 @@
               '</div><div class="diff-grid"><div class="diff-col"><div class="help">Master</div>' + esc(c.original || "") + '</div>' +
               '<div class="diff-col"><div class="help">Tailored</div>' + esc(c.new_text || "") + "</div></div></div>").join("") + "</div>"
           : '<p class="help">' + esc(doc.tailoring_message || "No rewrites recorded for this pack.") + "</p>";
+      } else if (d.tab === "compare") {
+        const cp = xtra(sel.id).compare;
+        const mark = {same: "", moved: "moved", changed: "changed", new: "new", dropped: "dropped"};
+        content = !cp ? '<div class="skeleton" style="margin:12px 0"></div>' : (cp.ok === false ? '<p class="help">' + esc(cp.error || "Could not compare.") + "</p>" :
+          '<p class="help">' + (cp.change_count ? plural(cp.change_count, "change") + " from your master CV. Nothing here is new information: every line comes from your profile or is a rewording of one." : "The tailored CV is the same as your master CV.") + "</p>" +
+          '<div class="diff-card"><strong>Summary</strong>' + (cp.summary.changed ? '<div class="diff-grid"><div class="diff-col"><div class="help">Master</div>' + esc(cp.summary.master) + '</div><div class="diff-col cmp-changed"><div class="help">Tailored</div>' + esc(cp.summary.tailored) + "</div></div>" : '<div class="help">Unchanged</div>') + "</div>" +
+          '<div class="diff-card"><strong>Skills</strong>' + (cp.skills.changed ? '<div class="help">Added: ' + esc(cp.skills.added.join(", ") || "none") + " · Removed: " + esc(cp.skills.removed.join(", ") || "none") + "</div>" : '<div class="help">Unchanged</div>') + "</div>" +
+          cp.roles.map((r) => '<div class="diff-card"><strong>' + esc(r.role) + " @ " + esc(r.company) + "</strong><ul>" + r.bullets.map((b) =>
+            '<li class="cmp-' + b.status + '">' + (mark[b.status] ? '<span class="badge">' + mark[b.status] + "</span> " : "") + esc(b.text) + (b.was ? '<div class="help">was: ' + esc(b.was) + "</div>" : "") + "</li>").join("") + "</ul></div>").join(""));
+      } else if (d.tab === "prep") {
+        const pr = xtra(sel.id).prep;
+        const sl = xtra(sel.id).slot;
+        content = '<form class="slot-form" data-slot-form="' + esc(sel.id) + '" style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px">' +
+          '<div class="field"><label for="slot-day">Interview date</label><input class="input" id="slot-day" type="date" value="' + esc(sl ? sl.date : "") + '"></div>' +
+          '<div class="field"><label for="slot-time">Time</label><input class="input" id="slot-time" type="time" value="' + esc(sl ? sl.time : "") + '"></div>' +
+          '<div class="field"><label for="slot-note">Note</label><input class="input" id="slot-note" value="' + esc(sl ? sl.note : "") + '"></div>' +
+          '<button class="btn" type="submit">Save slot</button></form>' +
+          (!pr ? '<div class="skeleton" style="margin:12px 0"></div>' : pr.ok === false ? '<p class="help">' + esc(pr.error || "Could not build prep.") + "</p>" :
+            '<p class="help">Questions come from the posting. Notes are lines from your CV or skills you confirmed, copied as written. Gaps are never turned into claims.</p>' +
+            '<div class="diff-list">' + pr.questions.map((q) => '<div class="diff-card"><strong>' + esc(q.q) + '</strong><div class="help">' +
+              (q.basis === "gap" ? "No evidence: " : q.basis === "confirmed" ? "You confirmed: " : "From your CV: ") + esc(q.note) + "</div></div>").join("") + "</div>");
       } else if (d.tab === "cover") {
-        content = doc.cover_letter
+        const vs = xtra(sel.id).variants || [];
+        const varHtml = '<div class="cl-variants" style="margin-top:14px"><div style="display:flex;gap:8px;align-items:center"><strong>Other tones</strong>' +
+          '<button class="btn" data-act="letter-variants" data-id="' + esc(sel.id) + '"' + (xtra(sel.id).busy ? " disabled" : "") + ">" + (xtra(sel.id).busy ? "Writing…" : vs.length ? "Write again" : "Write 3 tones") + "</button></div>" +
+          vs.map((v) => '<div class="diff-card"><div style="display:flex;justify-content:space-between;align-items:center"><strong>' + esc(v.label) + '</strong>' +
+            '<button class="btn" data-act="letter-pick" data-id="' + esc(sel.id) + '" data-key="' + esc(v.key) + '">Use this one</button></div>' +
+            (v.warnings && v.warnings.length ? '<div class="help">Check: ' + esc(v.warnings.join(" ")) + "</div>" : "") + '<div class="doc-pre">' + esc(v.text) + "</div></div>").join("") + "</div>";
+        content = (doc.cover_letter
           ? '<div class="doc-pre">' + esc(doc.cover_letter) + "</div>"
-          : '<p class="help">' + esc(doc.cover_letter_message || "Cover letter has not been generated yet.") + "</p>";
+          : '<p class="help">' + esc(doc.cover_letter_message || "Cover letter has not been generated yet.") + "</p>") + varHtml;
       } else if (d.tab === "fit") {
         content = '<div class="doc-md">' + renderMarkdown(doc.fit || "No fit analysis recorded.") + "</div>";
       } else if (d.tab === "cv") {
@@ -1363,7 +1411,7 @@
       else { S.docs.data = null; renderDocuments(); }
       return;
     }
-    if (d.docTab) { S.docs.tab = d.docTab; renderDocuments(); return; }
+    if (d.docTab) { S.docs.tab = d.docTab; renderDocuments(); if (S.docs.selectedId) loadDocExtra(S.docs.selectedId, d.docTab); return; }
     if (d.openPack) {
       const [id, kind] = d.openPack.split(":");
       await call("open_pack_file", id, kind);
@@ -1589,6 +1637,24 @@
         else toast((r && r.error) || "Could not switch back to the standard CV.");
         return;
       }
+      case "letter-variants": {
+        xtra(d.id).busy = true; renderDocuments();
+        const r = await call("generate_letter_variants", d.id);
+        xtra(d.id).busy = false;
+        if (r && r.ok) xtra(d.id).variants = r.variants || [];
+        renderDocuments();
+        return;
+      }
+      case "letter-pick": {
+        const r = await call("choose_letter_variant", d.id, d.key);
+        if (r && r.ok) { toast("Cover letter replaced."); await loadPackDocs(d.id); }
+        return;
+      }
+      case "export-calendar": {
+        const r = await call("export_calendar", {});
+        if (r && r.ok) toast("Saved " + plural(r.events, "event") + " to " + r.path);
+        return;
+      }
       case "revert-change": {
         const r = await call("revert_pack_change", d.id, d.chg);
         if (r && r.ok) {
@@ -1660,6 +1726,15 @@
       case "open-logs": return void call("open_path", "logs");
       case "check-update": { const r = await call("check_update"); S.update = r && r.ok ? r : S.update; renderShell(); if (S.view === "settings") renderSettings(); if (r && r.ok && !r.newer) toast("You are on the latest version."); return; }
     }
+  });
+  document.addEventListener("submit", async (e) => {
+    const f = e.target.closest("[data-slot-form]");
+    if (!f) return;
+    e.preventDefault();
+    const id = f.dataset.slotForm;
+    const sel = (S.docs.packs || []).find((p) => p.id === id) || {};
+    const r = await call("set_interview_slot", id, $("#slot-day").value, $("#slot-time").value, $("#slot-note").value, sel.role || "", sel.company || "");
+    if (r && r.ok) { toast($("#slot-day").value ? "Interview slot saved." : "Interview slot removed."); xtra(id).slot = (r.slots || []).find((z) => String(z.job_id) === String(id)) || null; }
   });
   $("#update-chip").addEventListener("click", () => S.update && call("open_url", S.update.url));
 
