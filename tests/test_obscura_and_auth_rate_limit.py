@@ -55,8 +55,13 @@ def test_google_oauth_callback_redirects_to_state():
         loc2 = res2.headers["location"]
         assert "/platform?token=mock_jwt_token" in loc2
 
-def test_contact_rate_limiting():
+def test_contact_rate_limiting(monkeypatch):
     """Verify IP rate limiting on /contact endpoint (max 3 submissions / 10 mins)."""
+    from services import email_service
+    monkeypatch.setenv("CONTACT_EMAIL", "inbox@example.com")          # the form refuses to run without a destination
+    async def _no_mail(*a, **k):                                       # never send a real email from a test
+        return True
+    monkeypatch.setattr(email_service, "async_send_notification_email", _no_mail)
     _CONTACT_RATE_LIMIT.clear()
     headers = {"x-forwarded-for": "203.0.113.195"}
     payload = {

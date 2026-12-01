@@ -115,3 +115,9 @@ def test_website_panel_has_the_i_have_this_flow():
     comp = (ROOT / "frontend" / "src" / "components" / "EvidenceRiskPanel.jsx").read_text(encoding="utf-8")
     assert "I have this" in comp and "onConfirm" in comp and "MIN_EVIDENCE = 20" in comp
     assert "/confirm_experience" in (ROOT / "frontend" / "src" / "App.jsx").read_text(encoding="utf-8")
+
+
+def test_extension_popup_has_the_i_have_this_flow():
+    js = (ROOT / "extension" / "popup.js").read_text(encoding="utf-8")
+    assert "confirmSkill" in js and "ev-have" in js and "/confirm_experience" in js
+    assert "confirmed_experience" in js and "at least 20 characters" in js

@@ -35,10 +35,65 @@ document.addEventListener("DOMContentLoaded", () => {
     const group = (title, color, items, withSnippet) => !items.length ? "" :
       `<div style="margin-top:6px"><div style="font-size:9px;font-weight:700;color:${color};text-transform:uppercase">${title} (${items.length})</div>` +
       items.slice(0, 10).map((t) => `<div style="font-size:10.5px;margin:2px 0">${esc(t)}${withSnippet && ev[t] ? ` <span style="color:#94a3b8">— ${esc(ev[t]).slice(0, 110)}</span>` : ""}</div>`).join("") + "</div>";
-    box.innerHTML = group("Risks", "#fca5a5", risks, false) + group("Evidenced in your CV", "#34d399", found, true) + group("No evidence", "#fbbf24", missing, false);
+    // Skills with no evidence get an "I have this" button: only the person can say it is true, and where they used it.
+    const missingGroup = !missing.length ? "" :
+      `<div style="margin-top:6px"><div style="font-size:9px;font-weight:700;color:#fbbf24;text-transform:uppercase">No evidence (${missing.length})</div>` +
+      missing.slice(0, 10).map((t) => `<div style="font-size:10.5px;margin:2px 0">${esc(t)} <a href="#" class="ev-have" data-skill="${esc(t)}" style="color:#38bdf8;font-size:9.5px">I have this</a><div class="ev-form" data-skill="${esc(t)}" style="display:none;margin-top:3px"><div style="font-size:9px;color:#94a3b8">Only if true. Where did you use it? Kept as your own evidence, not printed on the CV.</div><textarea rows="2" maxlength="500" style="width:100%;font-size:10px"></textarea><div class="ev-err" style="color:#fca5a5;font-size:9px"></div><button type="button" class="ev-ok" style="font-size:10px">Confirm</button> <button type="button" class="ev-cancel" style="font-size:10px">Cancel</button></div></div>`).join("") + "</div>";
+    box.innerHTML = group("Risks", "#fca5a5", risks, false) + group("Evidenced in your CV", "#34d399", found, true) + missingGroup;
+    box._panel = panel;
     if (cov) cov.textContent = panel.coverage ? `· ${panel.coverage}` : "";
     sec.style.display = "block";
   }
+
+  // "I have this": saved on the profile this extension sends with every analysis (and on the server session, best effort).
+  async function confirmSkill(skill, evidence) {
+    skill = String(skill || "").trim(); evidence = String(evidence || "").trim();
+    if (skill.length < 2 || skill.length > 60) return { ok: false, error: "Write the skill as a short name." };
+    if (evidence.length < 20) return { ok: false, error: "Say in a sentence where you used it (at least 20 characters)." };
+    if (evidence.length > 500) return { ok: false, error: "Keep it under 500 characters." };
+    const st = await new Promise((r) => chrome.storage.local.get(["resumeData", "candidateProfile", "userToken"], r));
+    const entry = { skill, evidence, group: "", confirmed_on: new Date().toISOString().slice(0, 10) };
+    const patch = {};
+    for (const key of ["resumeData", "candidateProfile"]) {
+      if (st[key] && typeof st[key] === "object") {
+        const rest = (st[key].confirmed_experience || []).filter((i) => String(i.skill || "").toLowerCase() !== skill.toLowerCase());
+        patch[key] = { ...st[key], confirmed_experience: [...rest, entry] };
+      }
+    }
+    if (!Object.keys(patch).length) patch.candidateProfile = { confirmed_experience: [entry] };
+    await new Promise((r) => chrome.storage.local.set(patch, r));
+    try {
+      fetch(`${API_BASE_URL}/confirm_experience`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${st.userToken || "guest"}` },
+        body: JSON.stringify({ skill, evidence })
+      }).catch(() => {});
+    } catch (e) { /* the local copy is what the next analysis uses */ }
+    return { ok: true };
+  }
+
+  (function wireEvidenceBox() {
+    const box = document.getElementById("evidence-container");
+    if (!box) return;
+    box.addEventListener("click", async (e) => {
+      const t = e.target;
+      if (t.classList && t.classList.contains("ev-have")) {
+        e.preventDefault();
+        const form = t.parentElement.querySelector(".ev-form"); if (form) form.style.display = "block";
+      } else if (t.classList && t.classList.contains("ev-cancel")) {
+        t.closest(".ev-form").style.display = "none";
+      } else if (t.classList && t.classList.contains("ev-ok")) {
+        const form = t.closest(".ev-form"), skill = form.getAttribute("data-skill");
+        const res = await confirmSkill(skill, form.querySelector("textarea").value);
+        if (!res.ok) { form.querySelector(".ev-err").textContent = res.error; return; }
+        const p = box._panel || {};
+        const missing = (p.keywords_missing || []).filter((m) => m !== skill);
+        const found = (p.keywords_found || []).concat(skill);
+        renderEvidenceRisk({ ...p, keywords_missing: missing, keywords_found: found,
+          evidence: { ...(p.evidence || {}), [skill]: form.querySelector("textarea").value.trim() }, coverage: `${found.length}/${found.length + missing.length}` });
+      }
+    });
+  })();
 
   const missingSkillsContainer = document.getElementById("missing-skills-container");
 
