@@ -144,3 +144,7 @@ def test_preflight_panel_can_be_hidden_and_activity_header_wraps():
 def test_grounding_audit_handles_questions_that_are_plain_strings():
     # The agent reports screening questions as plain strings (no answers); they used to render as empty ": " bullets.
     assert 'typeof q === "string"' in APP_JS and "esc(q.question) + \":</b> \"" not in APP_JS
+
+
+def test_preflight_chrome_row_has_sign_in_buttons():
+    assert 'data-act="open-scan-browser"' in APP_JS and 'call("open_scan_browser"' in APP_JS

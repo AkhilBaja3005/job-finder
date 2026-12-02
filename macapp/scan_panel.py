@@ -402,6 +402,39 @@ def _cookie_sites(cookies_file: Path) -> List[str]:
     return sites
 
 
+SIGN_IN_PAGES = {
+    "linkedin": "https://www.linkedin.com/login",
+    "google": "https://accounts.google.com/",
+    "indeed": "https://secure.indeed.com/auth",
+}
+
+
+def open_in_scan_browser(ws: Path, site: str) -> Dict[str, Any]:
+    """Open a sign-in page in the scan's own Chrome (started if it is not running) so the owner can sign in once.
+    It is the same Chrome and profile a scan uses, so the sign-in is kept. Never types anything for the owner."""
+    url = SIGN_IN_PAGES.get(str(site or "").lower())
+    if not url:
+        return {"ok": False, "error": "Unknown site."}
+    prev = os.environ.get("JOB_FINDER_ROOT")
+    os.environ["JOB_FINDER_ROOT"] = str(ws)
+    try:
+        from services import browser_use_agent as bua
+        cdp = bua.ensure_persistent_browser(headless=False)
+        try:
+            req = urllib.request.Request(f"{cdp}/json/new?{urllib.parse.quote(url, safe=':/?=&')}", method="PUT")
+            urllib.request.urlopen(req, timeout=5).read()
+        except Exception:
+            urllib.request.urlopen(f"{cdp}/json/new?{urllib.parse.quote(url, safe=':/?=&')}", timeout=5).read()   # older Chrome: GET
+        return {"ok": True, "url": url}
+    except Exception as e:  # noqa: BLE001 - Chrome missing, port busy, ...
+        return {"ok": False, "error": f"Could not open the scan browser ({type(e).__name__}). Is Google Chrome installed?"}
+    finally:
+        if prev is None:
+            os.environ.pop("JOB_FINDER_ROOT", None)
+        else:
+            os.environ["JOB_FINDER_ROOT"] = prev
+
+
 def chrome_logins(ws: Path) -> Dict[str, Any]:
     """Which sites the scan's Chrome profile is signed in to. Looks at cookie names only; falls back to a size check."""
     found: List[str] = []
@@ -1956,6 +1989,10 @@ class Api:
                     "updated": str(meta.get("updated") or meta.get("created") or "")[:10],
                 })
             return {"ok": True, "current": cur or (items[0]["name"] if items else ""), "searches": items}
+
+    def open_scan_browser(self, site: str = "linkedin") -> Dict[str, Any]:
+        """Open LinkedIn, Google or Indeed's sign-in page in the scan browser, so you can sign in once and keep it."""
+        return open_in_scan_browser(workspace_dir(), site)
 
     def preflight(self) -> Dict[str, Any]:
         """Pre-scan health: informs, never blocks."""

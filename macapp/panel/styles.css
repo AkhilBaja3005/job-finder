@@ -515,3 +515,6 @@ td.visa { max-width: 150px; } td.visa .badge { margin: 1px 4px 1px 0; white-spac
 .pf-sum { color: var(--text-3); font-size: 12.5px; } .pf-sum.warn { color: var(--warn); }
 .act-card .card-head { flex-wrap: wrap; row-gap: 6px; padding-top: 8px; padding-bottom: 8px; }
 .act-card .card-head .right { margin-left: auto; flex-wrap: wrap; justify-content: flex-end; }
+
+.pf-signin { display: inline-flex; gap: 2px; align-items: center; margin-left: 10px; color: var(--text-3); font-size: 12px; }
+.pf-signin .btn { height: 22px; padding: 0 8px; }

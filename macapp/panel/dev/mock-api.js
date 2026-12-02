@@ -190,6 +190,7 @@ Applied AI/ML engineer with 3+ years of experience building production GenAI and
       return { ...state, running, session, boards: { ready: true, updated: "2026-11-28", indexing: false, done: 0, total: 0 }, update: { available: false, latest: "", url: "https://github.com/AkhilBaja3005/job-finder/releases" }, saved_answers_count: savedAnswers.length };
     },
     next_step: async () => computeNextStep(),
+    open_scan_browser: async () => ({ ok: true }),
     preflight: async () => {
       await wait(120);
       const g = q.has("deadkey") ? ["bad", "Every Gemini key was rejected (401/403). Jobs are scored by keyword only; replace the key in Settings."] : q.has("nokey") ? ["warn", "No Gemini key is set, so jobs are scored by keyword only."] : ["ok", "1 live key(s)"];
