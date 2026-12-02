@@ -486,17 +486,13 @@ document.addEventListener("DOMContentLoaded", () => {
   // ----------------------------------------------------
   // Robust Active Tab Query Helper for Side Panel & Popup
   // ----------------------------------------------------
+  // Without the "tabs" permission Chrome hides tab.url unless the user just opened the panel on that tab,
+  // so a tab with an id but no url is still the right tab: the content script reports the real url itself.
   function getActiveTab(callback) {
     chrome.tabs.query({ active: true, lastFocusedWindow: true }, (tabs) => {
-      if (tabs && tabs[0] && tabs[0].url) {
-        callback(tabs[0]);
-        return;
-      }
+      if (tabs && tabs[0] && tabs[0].id) { callback(tabs[0]); return; }
       chrome.tabs.query({ active: true, currentWindow: true }, (curTabs) => {
-        if (curTabs && curTabs[0] && curTabs[0].url) {
-          callback(curTabs[0]);
-          return;
-        }
+        if (curTabs && curTabs[0] && curTabs[0].id) { callback(curTabs[0]); return; }
         chrome.tabs.query({ active: true }, (allTabs) => {
           callback(allTabs && allTabs[0] ? allTabs[0] : null);
         });
@@ -608,10 +604,10 @@ document.addEventListener("DOMContentLoaded", () => {
   // ----------------------------------------------------
   // Active Tab Scraping & ATS Gap Analysis
   // ----------------------------------------------------
-  function handleJobDetails(details) {
+  function handleJobDetails(details, hint) {
     if (!details || (!details.title && !details.description)) {
       if (activeRoleTitle) activeRoleTitle.textContent = "No job posting detected";
-      if (activeCompanyName) activeCompanyName.textContent = "Open LinkedIn, Indeed, or Greenhouse";
+      if (activeCompanyName) activeCompanyName.textContent = hint === "reload" ? "Reload this tab (F5) so the extension can read it, then press Rescan Tab" : "Open LinkedIn, Indeed, or Greenhouse";
       if (scoreCircle) scoreCircle.textContent = "—";
       if (scoreSub) scoreSub.textContent = "Navigate to a job posting tab";
       if (jdMissingAlert) jdMissingAlert.style.display = "block";
@@ -873,7 +869,7 @@ document.addEventListener("DOMContentLoaded", () => {
         return;
       }
       const tabUrl = activeTab.url || "";
-      if (isRestrictedUrl(tabUrl)) {
+      if (tabUrl && isRestrictedUrl(tabUrl)) {
         handleJobDetails(null);
         return;
       }
@@ -922,16 +918,16 @@ document.addEventListener("DOMContentLoaded", () => {
                       if (!msgErr && resp2 && resp2.title) {
                         handleJobDetails(resp2);
                       } else {
-                        handleJobDetails(null);
+                        handleJobDetails(null, "reload");
                       }
                     });
                   }, 150);
                 } else {
-                  handleJobDetails(null);
+                  handleJobDetails(null, "reload");
                 }
               });
             } catch (e) {
-              handleJobDetails(null);
+              handleJobDetails(null, "reload");
             }
           }
         });
