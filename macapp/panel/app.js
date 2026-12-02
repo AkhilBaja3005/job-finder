@@ -108,7 +108,8 @@
       (open ? "" : '<span class="pf-sum' + (warns ? " warn" : "") + '">' + esc(sum) + "</span>") +
       '<div class="right">' + (open ? '<button class="btn quiet" data-act="recheck">Check again</button>' : "") + toggle + "</div></div>" +
       (open ? '<div class="card-pad" id="pf-body"><ul class="preflight">' + p.items.map((i) =>
-        '<li class="pf ' + esc(i.level) + '"><span class="dot ' + (i.level === "ok" ? "good" : "") + '"></span><strong>' + esc(i.label) + "</strong> " + esc(i.detail) + "</li>").join("") +
+        '<li class="pf ' + esc(i.level) + '"><span class="dot ' + (i.level === "ok" ? "good" : "") + '"></span><strong>' + esc(i.label) + "</strong> " + esc(i.detail) +
+          (i.id === "chrome" ? '<span class="pf-signin">Sign in to: ' + [["linkedin", "LinkedIn"], ["google", "Google"], ["indeed", "Indeed"]].map(([k, l]) => '<button type="button" class="btn quiet" data-act="open-scan-browser" data-site="' + k + '">' + l + "</button>").join("") + "</span>" : "") + "</li>").join("") +
       '</ul><div class="help">This only informs. Nothing here stops a run.</div></div>' : "") + "</section>";
   }
   async function loadPreflight() {
@@ -1877,6 +1878,12 @@
       case "sync": { if (S.apps.syncing) return; S.apps.syncing = true; renderView(); const r = await call("sync_cloud_now"); S.apps.syncing = false;
         if (r && r.ok) toast(r.pushed ? "Added " + plural(r.pushed, "application") + " to your account." : "Your account is up to date."); else toast((r && r.error) || "Sync failed.", "bad"); await loadApps(true); await refreshInfo(); renderView(); return; }
       case "more": S.apps.limit += 200; renderAppsBody(); return;
+      case "open-scan-browser": {
+        const r = await call("open_scan_browser", d.site);
+        if (r && r.ok) toast("Opened the scan browser. Sign in there, then press Check again.");
+        else toast((r && r.error) || "Could not open the scan browser.", "bad");
+        return;
+      }
       case "toggle-preflight": { try { localStorage.setItem("jf.preflightHidden", pfOpen() ? "1" : ""); } catch (_) {} refreshHealthUi(); return; }
       case "recheck": { S.health.preflight = null; refreshHealthUi(); await loadPreflight(); return; }
       case "toggle-dropped": { S.review.showDropped = !S.review.showDropped; renderReview(); return; }

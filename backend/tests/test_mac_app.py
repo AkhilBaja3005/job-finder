@@ -1544,3 +1544,38 @@ def test_scan_chrome_profile_lives_in_the_data_folder_and_old_profile_is_copied(
 def test_preflight_looks_in_the_data_folder_first(tmp_path):
     import scan_panel
     assert scan_panel._scan_profile_dirs(tmp_path)[0] == tmp_path / "user_data" / "browser_use_chrome_session"
+
+
+def test_open_scan_browser_opens_the_sign_in_page_in_the_scan_chrome(tmp_path, monkeypatch):
+    import scan_panel
+    from services import browser_use_agent as bua
+    seen = {"roots": [], "urls": []}
+    monkeypatch.setattr(bua, "ensure_persistent_browser", lambda headless=False, **k: (seen["roots"].append(os.environ.get("JOB_FINDER_ROOT")) or "http://127.0.0.1:9333"))
+
+    class _Resp:
+        def read(self): return b"{}"
+
+    def fake_urlopen(req, timeout=0):
+        seen["urls"].append((getattr(req, "method", "GET"), getattr(req, "full_url", req)))
+        return _Resp()
+
+    monkeypatch.setattr(scan_panel.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(scan_panel, "workspace_dir", lambda: tmp_path)
+    api = scan_panel.Api([sys.executable])
+    out = api.open_scan_browser("linkedin")
+    assert out == {"ok": True, "url": "https://www.linkedin.com/login"}
+    assert seen["roots"] == [str(tmp_path)]                               # the profile path comes from the app's data folder
+    assert seen["urls"][0][0] == "PUT" and "127.0.0.1:9333/json/new?https://www.linkedin.com/login" in seen["urls"][0][1]
+    assert api.open_scan_browser("nope")["ok"] is False
+
+
+def test_open_scan_browser_reports_a_missing_chrome(tmp_path, monkeypatch):
+    import scan_panel
+    from services import browser_use_agent as bua
+
+    def boom(**k):
+        raise FileNotFoundError("chrome")
+
+    monkeypatch.setattr(bua, "ensure_persistent_browser", boom)
+    got = scan_panel.open_in_scan_browser(tmp_path, "google")
+    assert got["ok"] is False and "Chrome" in got["error"]
