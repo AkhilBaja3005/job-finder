@@ -87,8 +87,16 @@ def test_preflight_chrome_logins(ws, monkeypatch):
     cookies = ws / "backend" / "user_data" / "browser_use_chrome_session" / "Default" / "Cookies"
     cookies.parent.mkdir(parents=True)
     assert panel.chrome_logins(ws)["signed_in"] is False
-    cookies.write_bytes(b"x" * 30000)
-    assert panel.chrome_logins(ws)["signed_in"] is True
+    cookies.write_bytes(b"x" * 30000)                      # a big file is not a sign-in any more
+    assert panel.chrome_logins(ws)["signed_in"] is False
+    cookies.unlink()
+    import sqlite3
+    con = sqlite3.connect(cookies)
+    con.execute("CREATE TABLE cookies (host_key TEXT, name TEXT, value BLOB)")
+    con.execute("INSERT INTO cookies VALUES ('.linkedin.com', 'li_at', x'00')")
+    con.commit(); con.close()
+    got = panel.chrome_logins(ws)
+    assert got["signed_in"] is True and got["sites"] == ["LinkedIn"]
 
 
 def test_drop_reasons_and_counts():

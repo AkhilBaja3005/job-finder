@@ -97,13 +97,19 @@
     return '<div class="banner ' + (g.status === "dead" ? "bad" : "warn") + '" role="alert" id="gemini-banner" style="margin:0 28px 10px"><strong>' +
       (g.status === "dead" ? "Gemini key rejected." : "No Gemini key.") + "</strong> " + esc(g.reason) + ' <button type="button" class="btn quiet" data-goto="settings">Open Settings</button></div>';
   }
+  function pfOpen() { try { return localStorage.getItem("jf.preflightHidden") !== "1"; } catch (_) { return true; } }
   function preflightHtml() {
-    const p = S.health.preflight;
+    const p = S.health.preflight, open = pfOpen();
+    const toggle = '<button class="btn quiet" data-act="toggle-preflight" aria-expanded="' + open + '" aria-controls="pf-body">' + (open ? "Hide" : "Show") + "</button>";
     if (!p) return '<section class="card" id="preflight" aria-label="Before you run"><div class="card-head"><h2>Before you run</h2></div><div class="card-pad"><div class="skeleton"></div></div></section>';
-    return '<section class="card" id="preflight" aria-label="Before you run"><div class="card-head"><h2>Before you run</h2><div class="right"><button class="btn quiet" data-act="recheck">Check again</button></div></div>' +
-      '<div class="card-pad"><ul class="preflight">' + p.items.map((i) =>
+    const warns = p.items.filter((i) => i.level !== "ok").length;
+    const sum = warns ? warns + (warns === 1 ? " thing to look at" : " things to look at") : "All clear";
+    return '<section class="card" id="preflight" aria-label="Before you run"><div class="card-head"><h2>Before you run</h2>' +
+      (open ? "" : '<span class="pf-sum' + (warns ? " warn" : "") + '">' + esc(sum) + "</span>") +
+      '<div class="right">' + (open ? '<button class="btn quiet" data-act="recheck">Check again</button>' : "") + toggle + "</div></div>" +
+      (open ? '<div class="card-pad" id="pf-body"><ul class="preflight">' + p.items.map((i) =>
         '<li class="pf ' + esc(i.level) + '"><span class="dot ' + (i.level === "ok" ? "good" : "") + '"></span><strong>' + esc(i.label) + "</strong> " + esc(i.detail) + "</li>").join("") +
-      '</ul><div class="help">This only informs. Nothing here stops a run.</div></div></section>';
+      '</ul><div class="help">This only informs. Nothing here stops a run.</div></div>' : "") + "</section>";
   }
   async function loadPreflight() {
     const r = await call("preflight");
@@ -445,7 +451,7 @@
             '<label class="row-between" style="font-weight:400;color:var(--text)"><span>AI-score all levels</span><span class="switch"><input type="checkbox" id="f-score-all"' + (f.score_all ? " checked" : "") + '><i></i></span></label></div></div>' +
         "</div></details>" +
       "</section>" +
-      '<section class="card act-card" aria-label="Activity"><div class="card-head"><h2>Activity</h2><span id="rate-badge"></span><span id="cooldown"></span><div class="right"><button class="btn quiet" data-act="copy-log">Copy</button><button class="btn quiet" data-act="open-logs">Open log files</button></div></div>' +
+      '<section class="card act-card" aria-label="Activity"><div class="card-head"><h2>Activity</h2><span id="rate-badge"></span><span id="cooldown"></span><div class="right"><button class="btn quiet" data-act="copy-log">Copy</button><button class="btn quiet" data-act="open-logs">Log files</button></div></div>' +
         '<div class="card-pad"><div class="status-line" aria-live="polite"><span class="dot" id="run-dot"></span><span class="state" id="run-state"></span><span class="detail" id="run-detail"></span></div>' +
         '<div class="progress" id="run-bar"><i></i></div>' +
         '<div class="funnel-line" id="funnel-line" aria-live="polite"></div>' +
@@ -1870,6 +1876,7 @@
       case "sync": { if (S.apps.syncing) return; S.apps.syncing = true; renderView(); const r = await call("sync_cloud_now"); S.apps.syncing = false;
         if (r && r.ok) toast(r.pushed ? "Added " + plural(r.pushed, "application") + " to your account." : "Your account is up to date."); else toast((r && r.error) || "Sync failed.", "bad"); await loadApps(true); await refreshInfo(); renderView(); return; }
       case "more": S.apps.limit += 200; renderAppsBody(); return;
+      case "toggle-preflight": { try { localStorage.setItem("jf.preflightHidden", pfOpen() ? "1" : ""); } catch (_) {} refreshHealthUi(); return; }
       case "recheck": { S.health.preflight = null; refreshHealthUi(); await loadPreflight(); return; }
       case "toggle-dropped": { S.review.showDropped = !S.review.showDropped; renderReview(); return; }
       case "copy-log": { try { await navigator.clipboard.writeText(S.run.lines.join("\n")); toast("Log copied."); } catch (_) { toast("Could not copy the log.", "bad"); } return; }

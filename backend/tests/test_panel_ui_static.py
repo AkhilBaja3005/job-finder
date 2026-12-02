@@ -134,3 +134,8 @@ def test_bulk_approve_dialog_is_spaced():
 
 def test_next_banner_shows_closing_soon():
     assert "c.closing_soon" in APP_JS and "closing within 3 days" in APP_JS
+
+
+def test_preflight_panel_can_be_hidden_and_activity_header_wraps():
+    assert 'data-act="toggle-preflight"' in APP_JS and "jf.preflightHidden" in APP_JS
+    assert ".act-card .card-head { flex-wrap: wrap" in CSS

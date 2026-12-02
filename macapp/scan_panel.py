@@ -352,18 +352,73 @@ def free_disk_mb(path: Path) -> Optional[int]:
         return None
 
 
+# Cookie names that mean "signed in" on the sites a scan needs. Only the names are read, never the values.
+LOGIN_COOKIES = {
+    "LinkedIn": ("linkedin.com", ("li_at",)),
+    "Google": ("google.com", ("SID", "SAPISID", "__Secure-1PSID")),
+    "Workday": ("myworkdayjobs.com", ("PLAY_SESSION", "wd-browser-id", "CALYPSOSESSION")),
+    "Indeed": ("indeed.com", ("CTK", "PPID", "SOCK")),
+}
+
+
+def _scan_profile_dirs(ws: Path) -> List[Path]:
+    """Folders that can hold the scan browser's profile: the one the scan itself uses first, then guesses."""
+    session = Path("user_data") / "browser_use_chrome_session"
+    dirs: List[Path] = []
+    try:
+        import services
+        dirs.append(Path(list(services.__path__)[0]).resolve().parent / session)   # the backend the app runs: same as browser_use_agent._chrome_profile_dir(0)
+    except Exception:
+        pass
+    dirs += [Path(__file__).resolve().parent.parent / "backend" / session, Path(__file__).resolve().parent / "backend" / session, ws / "backend" / session, ws / session]
+    out: List[Path] = []
+    for d in dirs:
+        if d not in out:
+            out.append(d)
+    return out
+
+
+def _cookie_sites(cookies_file: Path) -> List[str]:
+    """Sites with a sign-in cookie in this Chrome Cookies database (a copy is read, so a running Chrome does not block it)."""
+    import sqlite3
+    import tempfile
+    sites: List[str] = []
+    with tempfile.TemporaryDirectory() as tmp:
+        copy = Path(tmp) / "Cookies"
+        shutil.copyfile(cookies_file, copy)
+        con = sqlite3.connect(f"file:{copy}?mode=ro", uri=True)
+        try:
+            for label, (domain, names) in LOGIN_COOKIES.items():
+                marks = ",".join("?" for _ in names)
+                row = con.execute(f"SELECT 1 FROM cookies WHERE host_key LIKE ? AND name IN ({marks}) LIMIT 1", (f"%{domain}", *names)).fetchone()
+                if row:
+                    sites.append(label)
+        finally:
+            con.close()
+    return sites
+
+
 def chrome_logins(ws: Path) -> Dict[str, Any]:
-    """Whether the scan's Chrome profile has any saved sign-ins (a Cookies file with content). Only looks at file size."""
-    session = Path("user_data") / "browser_use_chrome_session"      # backend/services/browser_use_agent._chrome_profile_dir(0)
-    candidates = [Path(__file__).resolve().parent.parent / "backend" / session, ws / "backend" / session, ws / session]
-    for base in candidates:
-        for cookies in (base / "Default" / "Cookies", base / "Default" / "Network" / "Cookies"):
-            try:
-                if cookies.is_file() and cookies.stat().st_size > 20000:
-                    return {"signed_in": True, "detail": "The scan browser has saved sign-ins."}
-            except OSError:
-                pass
-    return {"signed_in": False, "detail": "No saved sign-ins found in the scan browser. Sites that need a login (LinkedIn, Workday) may return fewer jobs."}
+    """Which sites the scan's Chrome profile is signed in to. Looks at cookie names only; falls back to a size check."""
+    found: List[str] = []
+    has_cookies = False
+    for base in _scan_profile_dirs(ws):
+        if not base.is_dir():
+            continue
+        for profile in [base / "Default", *sorted(base.glob("Profile *"))]:
+            for cookies in (profile / "Network" / "Cookies", profile / "Cookies"):
+                try:
+                    if not cookies.is_file():
+                        continue
+                    has_cookies = has_cookies or cookies.stat().st_size > 20000
+                    found += [x for x in _cookie_sites(cookies) if x not in found]
+                except Exception:
+                    continue
+    if found:
+        return {"signed_in": True, "sites": found, "detail": "Signed in to " + ", ".join(found) + " in the scan browser."}
+    if has_cookies:
+        return {"signed_in": False, "sites": [], "detail": "The scan browser has cookies but no LinkedIn, Google, Workday or Indeed sign-in. Sign in once in the scan browser (it opens on the first run), then check again."}
+    return {"signed_in": False, "sites": [], "detail": "No saved sign-ins found in the scan browser. Sites that need a login (LinkedIn, Workday) may return fewer jobs."}
 
 
 def portal_password_status(ws: Path) -> Dict[str, Any]:
