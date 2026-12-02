@@ -134,6 +134,8 @@ Implementation order, each step its own PR:
 - [ ] Owner: replace the dead Gemini key; rotate secrets; set the Web Store privacy-policy field to `https://www.job-finder.space/privacy.html`, save the draft and re-run "Publish Chrome Extension" (extension 3.7.1).
 - [ ] Real Mac, Windows and Chrome pass over everything merged in PRs 196-202 (the panel was only checked in the dev page, the extension only in jsdom and on one Ashby page by reading it).
 - [x] Review table: Job column kept readable next to Pay and Visa (minimum width, Pay/Visa wrap).
+- [x] Reply detection by "Sign in with Google" (read-only Gmail API, PKCE loopback) as an alternative to the app password; client id/secret from config. Code and mocked tests only; see `docs/GMAIL_OAUTH_SETUP.md`.
+- [ ] Owner: create the Google OAuth client (`docs/GMAIL_OAUTH_SETUP.md`) and try "Sign in with Google" once on a real Mac; it has never run against real Google.
 - [ ] Extension: test "I have this" against the live backend; the pasted-link scrape on the deployed site.
 
 ## 6g. Backup and demo (Agent)

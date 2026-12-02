@@ -39,7 +39,7 @@ elif os.environ.get("JOB_FINDER_REQUIRE_TECTONIC") == "1":
     raise SystemExit("macapp/vendor/tectonic is missing: run python macapp/fetch_tectonic.py first")
 
 binaries = []
-hiddenimports = ["scan_panel", "scheduler", "platform_support", "browser_dock", "websockets.sync.client"]
+hiddenimports = ["scan_panel", "scheduler", "platform_support", "browser_dock", "gmail_oauth", "websockets.sync.client"]
 if sys.platform == "darwin":
     hiddenimports += ["native", "objc", "AppKit", "Foundation", "PyObjCTools.AppHelper"]
 
