@@ -35,7 +35,20 @@
     { name: "cyber-grad", topic: "cyber security", level: "graduate", location: "Manchester, UK", jobs: 19, updated: "2026-11-26" },
     { name: "ml-all", topic: "machine learning", level: "all", location: "London", jobs: 31, updated: "2026-11-25" },
   ];
+  let mockProfiles = [{ id: "default", name: "Default", roles: ["ML Engineer"], headline: "", resume_path: "" }], mockProfActive = "default";
   let mockWatchlist = ["DeepMind", "Monzo"];
+  let mockPay = { min: 35000, max: 45000, currency: "GBP" }, mockReferrals = {};
+  /* Dev-page stand-in for backend job_terms.pay_yearly/pay_tag (the real parser is Python and tested there). */
+  const mockPayFields = (salary) => {
+    const m = /£\s?([\d,]+)(k)?(?:\s?-\s?£?\s?([\d,]+)(k)?)?\s*(a day|an hour|a year|a month)?/i.exec(salary || "");
+    if (!m) return { pay_year: null, pay_tag: "" };
+    const mult = { "a day": 260, "an hour": 1950, "a month": 12 }[(m[5] || "").toLowerCase()] || 1;
+    const v = (x, k) => Number(String(x).replace(/,/g, "")) * (k ? 1000 : 1) * mult;
+    const lo = v(m[1], m[2]), hi = m[3] ? v(m[3], m[4] || m[2]) : lo, w = mockPay;
+    const tag = w.min == null && w.max == null ? "" : w.min != null && hi < w.min ? "Below" : w.max != null && lo > w.max ? "Above" : "Within";
+    return { pay_year: lo, pay_tag: tag };
+  };
+  const mockSalaries = { 14: "£350 a day", 15: "£28,000 a year", 16: "£60k", 17: "Competitive" };
   let currentSearch = searches.length ? searches[0].name : "";
 
   const mockJobs = empty ? [] : [
@@ -140,7 +153,7 @@ Applied AI/ML engineer with 3+ years of experience building production GenAI and
 
   const state = {
     workspace: "/Users/akhil/Documents/Job Finder", version: "1.9.1", running: false, chrome_found: true,
-    watchlist: ["DeepMind", "Monzo"], app_prefs: { primary_ai: "auto", headless: false, dock_browser: false, tour_done: true },
+    watchlist: ["DeepMind", "Monzo"], app_prefs: { primary_ai: "auto", headless: false, dock_browser: false, notify: true, tour_done: true },
     cloud: { configured: true, connected: true, email: "me@example.com", kind: "google" },
     browser: { ready: !q.has("browser"), installing: false, error: "" },
     boards: { ready: !q.has("fresh"), updated: q.has("fresh") ? "" : "2026-11-27" },
@@ -187,9 +200,19 @@ Applied AI/ML engineer with 3+ years of experience building production GenAI and
       const waiting = window.__signin === "waiting";
       const out = q.has("signedout") && window.__signin !== "done";
       const session = out ? { signed_in: false, reason: q.has("offline") ? "offline" : q.has("expired") ? "expired" : "none", signing_in: waiting, error: "" } : { signed_in: true, reason: "", email: "me@example.com" };
-      return { ...state, running, session, boards: { ready: true, updated: "2026-11-28", indexing: false, done: 0, total: 0 }, update: { available: false, latest: "", url: "https://github.com/AkhilBaja3005/job-finder/releases" }, saved_answers_count: savedAnswers.length };
+      return { ...state, demo: sessionStorage.getItem("jf.mockdemo") === "1", running, session, boards: { ready: true, updated: "2026-11-28", indexing: false, done: 0, total: 0 }, update: { available: false, latest: "", url: "https://github.com/AkhilBaja3005/job-finder/releases" }, saved_answers_count: savedAnswers.length };
     },
     next_step: async () => computeNextStep(),
+    backup_plan: async () => ({ ok: true, workspace: "~/Library/Application Support/Job Finder", items: [
+      { label: "Candidate profile", path: "candidate_profile.json", count: 1 }, { label: "Saved answers", path: "saved_answers.json", count: 1 },
+      { label: "Tracker workbooks and searches", path: "applications_tracker", count: 9 }, { label: "Application packs", path: "applications", count: 112 },
+      { label: "Uploads and CV files", path: "uploads", count: 2 }, { label: "Scan browser sign-ins", path: "user_data", count: 340 }] }),
+    create_backup: async (signins) => ({ ok: true, path: "~/Downloads/job-finder-backup-mock.zip", includes_signins: !!signins }),
+    choose_backup: async () => ({ ok: true, name: "job-finder-backup-2026-12-02.zip", created: "2026-12-02T09:00:00", includes_signins: false, rejected: 0,
+      contents: [{ label: "Candidate profile", count: 1 }, { label: "Application packs", count: 112 }, { label: "App settings", count: 3 }] }),
+    restore_backup: async (confirmed) => confirmed ? { ok: true, restored: 118, skipped: 0, replaced_copy: "~/Library/Application Support/Job Finder/replaced_by_restore/2026-12-02-100000" } : { ok: false, needs_confirm: true },
+    start_demo: async () => { sessionStorage.setItem("jf.mockdemo", "1"); return { ok: true, demo: true }; },
+    exit_demo: async () => { sessionStorage.removeItem("jf.mockdemo"); return { ok: true, demo: false }; },
     open_scan_browser: async () => ({ ok: true }),
     preflight: async () => {
       await wait(120);
@@ -214,6 +237,23 @@ Applied AI/ML engineer with 3+ years of experience building production GenAI and
       ];
       return { ok: true, counts: { level: 1, off_topic: 1, duplicate: 1, closed: 1 }, labels: { level: "Wrong level", off_topic: "Off topic", duplicate: "Duplicate", closed: "Closed", other: "Other" }, dropped, saved: "2026-12-01 10:00:00" };
     },
+    list_profiles: async () => ({ ok: true, active: mockProfActive, profiles: mockProfiles.slice() }),
+    save_profile: async (f) => {
+      let p = f.id && mockProfiles.find((x) => x.id === f.id);
+      if (f.id && !p) return { ok: false, error: "No profile '" + f.id + "'." };
+      if (!p) {
+        if (!(f.name || "").trim()) return { ok: false, error: "Give the profile a name." };
+        p = { id: f.name.toLowerCase().replace(/[^a-z0-9]+/g, "-"), name: f.name, roles: [], headline: "", resume_path: "" }; mockProfiles.push(p);
+      }
+      if ("roles" in f) p.roles = String(f.roles).split(",").map((x) => x.trim()).filter(Boolean);
+      if ("headline" in f) p.headline = f.headline;
+      if (f.resume_path) p.resume_path = f.resume_path;
+      return { ok: true, profile: p, active: mockProfActive, profiles: mockProfiles.slice() };
+    },
+    switch_profile: async (id) => {
+      if (!mockProfiles.find((x) => x.id === id)) return { ok: false, error: "No profile '" + id + "'." };
+      mockProfActive = id; return { ok: true, active: id, profiles: mockProfiles.slice() };
+    },
     list_searches: async () => ({ ok: true, current: currentSearch, searches: searches.slice() }),
     export_jobs: async () => ({ ok: true, path: "~/Downloads/job-finder-review.csv", count: 12 }),
     list_jobs: async (search) => {
@@ -221,7 +261,7 @@ Applied AI/ML engineer with 3+ years of experience building production GenAI and
       if (search && searches.length && search !== currentSearch) {
         currentSearch = search;
       }
-      return { ok: true, jobs: mockJobs.map((j) => ({ ...j })) };
+      return { ok: true, jobs: mockJobs.map((j) => { const x = { ...j }; if (!x.salary && mockSalaries[x.id]) x.salary = mockSalaries[x.id]; return { ...x, ...mockPayFields(x.salary) }; }) };
     },
     add_job_links: async (text) => {
       const retried = (window.__retried = window.__retried || new Set());
@@ -502,20 +542,38 @@ Applied AI/ML engineer with 3+ years of experience building production GenAI and
       return { ok: true };
     },
     save_mailbox: async (user) => { state.mailbox = { configured: true, user: user || "me@example.com" }; return { ok: true }; },
+    gmail_sign_in: async () => { await wait(400); if (window.__noGoogleClient) return { ok: false, needs_setup: true, error: "Google sign-in needs an OAuth client that you create once. Steps are in docs/GMAIL_OAUTH_SETUP.md." }; state.mailbox = { configured: true, user: "me@gmail.com", source: "google" }; return { ok: true, email: "me@gmail.com" }; },
+    gmail_sign_out: async () => { state.mailbox = { configured: false }; return { ok: true }; },
     disconnect_mailbox: async () => { state.mailbox = { configured: false }; return { ok: true }; },
     get_dashboard: async () => {
       const wk = (i) => { const d = new Date(); d.setDate(d.getDate() - ((d.getDay() + 6) % 7) - 7 * (7 - i)); return d.toISOString().slice(0, 10); };
       return { ok: true, confirm_first: 3, confirmed_moves: 1, generated: "",
         funnel: { weeks: Array.from({ length: 8 }, (_, i) => ({ week: wk(i), found: 20 - i, approved: 10 - (i >> 1), applied: 6 + (i % 3), replied: i % 3, interview: i % 2 })), totals: { found: 120, approved: 60, applied: 40, replied: 9, interview: 4 } },
         summary: { by_platform: [{ name: "LinkedIn", applied: 20, replies: 6, interviews: 2, rate: 30 }, { name: "Greenhouse", applied: 10, replies: 1, interviews: 0, rate: 10 }], by_level: [{ name: "Junior", applied: 12, replies: 4, interviews: 2, rate: 33 }, { name: "Unknown", applied: 8, replies: 1, interviews: 0, rate: 13 }] },
+        referral_nudges: [{ url: rows[0] ? rows[0].url : "", company: rows[0] ? rows[0].company : "Acme", title: "ML Intern", name: "Sam Patel", linkedin: "https://www.linkedin.com/in/sam-patel", days: 9 }],
         reminders: [{ url: rows[1] ? rows[1].url : "", company: rows[1] ? rows[1].company : "Acme", title: "Data Intern", days: 9, due: 7 }],
         pending: [{ url: rows[0] ? rows[0].url : "", company: rows[0] ? rows[0].company : "Acme", stage: "interview", subject: "Interview invitation" }],
         duplicates: rows[2] ? { [rows[2].url]: ["Greenhouse"] } : {} };
     },
-    get_timeline: async () => ({ ok: true, timeline: [{ kind: "found", label: "Found", date: "2026-11-01", note: "" }, { kind: "approved", label: "Approved", date: "2026-11-02", note: "" }, { kind: "applied", label: "Applied", date: "2026-11-05", note: "" }], contacts: [{ name: "Jo Recruiter", linkedin: "https://www.linkedin.com/in/jo", last_contact: "2026-11-08" }] }),
+    get_timeline: async (url) => ({ ok: true, referrals: mockReferrals[url] || [], timeline: [{ kind: "found", label: "Found", date: "2026-11-01", note: "" }, { kind: "approved", label: "Approved", date: "2026-11-02", note: "" }, { kind: "applied", label: "Applied", date: "2026-11-05", note: "" }], contacts: [{ name: "Jo Recruiter", linkedin: "https://www.linkedin.com/in/jo", last_contact: "2026-11-08" }] }),
     confirm_reply_move: async () => ({ ok: true }),
     snooze_followup: async () => ({ ok: true, until: "2026-12-05" }),
     mark_replied: async () => ({ ok: true }),
+    get_pay_range: async () => ({ ok: true, ...mockPay }),
+    save_pay_range: async (lo, hi, cur) => {
+      const n = (v) => { const t = String(v == null ? "" : v).replace(/[,£]/g, "").trim(); return t === "" ? null : Number(t); };
+      const a = n(lo), b = n(hi);
+      if ((a != null && !(a >= 0)) || (b != null && !(b >= 0))) return { ok: false, error: "Pay must be a number, such as 40000." };
+      if (a != null && b != null && a > b) return { ok: false, error: "The minimum is above the maximum." };
+      mockPay = { min: a, max: b, currency: cur || "GBP" }; return { ok: true, ...mockPay };
+    },
+    save_referral: async (url, name, link, asked, status, follow) => {
+      if (!String(name || "").trim()) return { ok: false, error: "Enter the name of the person you asked." };
+      const list = (mockReferrals[url] = mockReferrals[url] || []);
+      list.push({ name, linkedin: link || "", asked_on: asked || new Date().toISOString().slice(0, 10), status: status || "asked", last_follow_up: follow || "" });
+      return { ok: true, referrals: list };
+    },
+    delete_referral: async (url, name) => { mockReferrals[url] = (mockReferrals[url] || []).filter((r) => r.name !== name); return { ok: true, referrals: mockReferrals[url] }; },
     save_contact: async () => ({ ok: true, contacts: [] }),
     delete_contact: async () => ({ ok: true, contacts: [] }),
     export_applications: async () => ({ ok: true, path: "~/Downloads/job-finder-applications.csv", count: rows.length }),
@@ -525,6 +583,8 @@ Applied AI/ML engineer with 3+ years of experience building production GenAI and
     dismiss_onboarding: async () => { state.onboarding.dismissed = true; return { ok: true }; },
     whats_new: async () => (q.has("whatsnew") ? { ok: true, show: true, version: "1.9.11", releases: [{ version: "1.9.11", sections: [{ title: "Added", items: ["Bulk approve with **Undo**", "Shortcuts help on `?`"] }, { title: "Fixed", items: ["Zoom is remembered"] }] }] } : { ok: true, show: false, releases: [] }),
     dismiss_whats_new: async () => ({ ok: true }),
+    get_error_summary: async () => ({ ok: true, days: 7, runs: 9, text: "Last 7 days: 19 sites blocking the scraper, 8 gemini keys dead or rate-limited, 11 timeouts.", top: { key: "blocked", label: "Sites blocking the scraper", count: 19, fix: "Open Settings, Job site sign-ins, and sign in again, or skip the blocked site for a few days." },
+      items: [{ key: "blocked", label: "Sites blocking the scraper", count: 19, fix: "Sign in again or skip the site for a few days." }, { key: "keys", label: "Gemini keys dead or rate-limited", count: 8, fix: "Check GEMINI_API_KEY in Settings." }, { key: "timeouts", label: "Timeouts", count: 11, fix: "Lower Max jobs." }] }),
     read_logs: async (errorsOnly) => {
       const all = ["2026-12-01 09:00:01 INFO started Job Finder 1.9.10", "2026-12-01 09:00:05 INFO scan: 42 found", "2026-12-01 09:00:09 ERROR gemini key rejected (HTTP 403)", "2026-12-01 09:00:10 INFO fallback to keyword scoring", "Traceback (most recent call last):", "  File \"x.py\", line 1", "RuntimeError: LinkedIn 429 cool-down"];
       const lines = all.filter((t) => !errorsOnly || /ERROR|Traceback|Error:/.test(t)).map((text) => ({ file: "app.log", text }));

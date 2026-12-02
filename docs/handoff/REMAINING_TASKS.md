@@ -39,6 +39,7 @@ Owner: **Agent** = a coding agent can do it. **Owner** = needs the repository ow
 ## 5. Real-device checks (Owner)
 - [ ] Mac and Windows: the LaTeX editor with Wi-Fi off (Documents, Tailored CV, LaTeX source, Compile preview).
 - [ ] The Chrome dock (Run, Advanced, "Dock beside this window"), the live view on the Run page, Windows run-finished notifications.
+- [x] Desktop notifications for real mailbox replies and jobs closing within 3 days (Settings toggle, default on; `macapp/alerts.py`), plus a "Last 7 days" error summary from the scan logs on Settings. Owner: check the Settings card in the real app (UI not yet checked in the dev page).
 - [ ] Signed build: Apple Developer account ($99 a year), then add the signing secrets listed in `macapp/README.md`; the nested `tectonic` binary is signed before the app by `build_mac.sh`.
 - [ ] Rotate the Hugging Face token and the Supabase publishable key; clean the two `.env` files; decide `JOB_FINDER_DISABLE_GUARDRAILS`.
 
@@ -83,6 +84,8 @@ Quality and ops
 
 ## 6c. More ideas (added Dec 2026; Agent unless marked Owner)
 - [x] Salary and visa/sponsorship: parse pay and sponsorship from the JD, show columns, filter and flag. (`job_terms.py`; Pay and Visa columns and filter in Review)
+- [x] Salary check: wanted yearly pay range (Review toolbar, saved in `app.json` `pay_range`); `job_terms.pay_yearly`/`pay_tag` convert day/hour/month/k pay to a year (260 days, 1,950 hours; 'competitive' = unknown, other currencies not compared); Below/Within/Above tag, filter and Pay sort in Review.
+- [x] Referral tracker per application (name, LinkedIn, date asked, asked/replied/referred/declined, last follow-up) in `application_events.json` `referrals`; shown in the timeline dialog, nudge in the Applications dashboard when still 'asked' after more than 7 days (clock restarts at last follow-up); in the CSV export.
 - [x] Company watchlist: target companies; alert the day a matching role appears. (Settings; notification after a scan, star in Review)
 - [x] Weekly funnel dashboard (found, approved, applied, replied, interview); builds on outcome tracking in 6b.
 - [x] Email-linked status: reply detection moves a row to Interview or Rejected automatically (owner confirms first N).
@@ -131,9 +134,20 @@ Implementation order, each step its own PR:
 - [ ] Owner: replace the dead Gemini key; rotate secrets; set the Web Store privacy-policy field to `https://www.job-finder.space/privacy.html`, save the draft and re-run "Publish Chrome Extension" (extension 3.7.1).
 - [ ] Real Mac, Windows and Chrome pass over everything merged in PRs 196-202 (the panel was only checked in the dev page, the extension only in jsdom and on one Ashby page by reading it).
 - [x] Review table: Job column kept readable next to Pay and Visa (minimum width, Pay/Visa wrap).
+- [x] Reply detection by "Sign in with Google" (read-only Gmail API, PKCE loopback) as an alternative to the app password; client id/secret from config. Code and mocked tests only; see `docs/GMAIL_OAUTH_SETUP.md`.
+- [ ] Owner: create the Google OAuth client (`docs/GMAIL_OAUTH_SETUP.md`) and try "Sign in with Google" once on a real Mac; it has never run against real Google.
 - [ ] Extension: test "I have this" against the live backend; the pasted-link scrape on the deployed site.
+
+## 6g. Backup and demo (Agent)
+- [x] **Backup and restore.** Settings, "Back up" writes one zip to Downloads (profile, saved answers, tracker and searches, packs, uploads, window prefs and a few settings; scan browser sign-ins only when ticked). `.env`, API keys, mailbox password and the account token are never put in it. "Restore from backup" shows the contents, needs a confirm, refuses zip-slip paths, and copies what it replaces to `replaced_by_restore/` (`macapp/backup.py`, `Api.create_backup`, `choose_backup`, `restore_backup`).
+- [x] **Sample-data demo.** "Try with sample data" (first-run checklist and Settings) switches to a temporary folder with fake jobs, scores, packs and replies; a "Demo" banner with "Exit demo" shows on every screen; the real folder is not touched (`macapp/demo.py`, `Api.start_demo`, `exit_demo`).
+- Not verified on a real Mac: the zip file picker and Downloads write (tested in Python only); UI checked in the dev page.
 
 ## 7. Rules that must not be broken
 - No invented facts on any CV or cover letter. A skill the resume lacks reaches a CV only through `Api.confirm_experience` (the owner's own sentence).
 - The in-app browser, Google sign-in gate, Chrome dock and the grounding tools stay working.
 - Releases go through Actions ("Prepare release", "Release"), not from a terminal.
+
+## 6g. Job profiles
+- [x] **Multiple job profiles** (AI roles, data roles ...): own role names, headline, master CV file and saved searches; sidebar switcher and Settings editor; Default = today's behaviour with no file written. Design: `docs/handoff/JOB_PROFILES_DESIGN.md`; tests: `backend/tests/test_job_profiles.py`.
+- [ ] Delete / rename-in-place for profiles; per-profile cover-letter defaults. Not built (switching must never delete anything).

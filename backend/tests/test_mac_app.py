@@ -318,9 +318,9 @@ def test_update_check_failure_is_a_message_not_an_exception():
 
 def test_app_prefs_keep_only_known_keys(home):
     api = panel.Api([sys.executable])
-    assert panel.load_app_prefs() == {"primary_ai": "auto", "headless": False, "tour_done": False, "dock_browser": False}
+    assert panel.load_app_prefs() == {"primary_ai": "auto", "headless": False, "tour_done": False, "dock_browser": False, "notify": True}
     api.save_app_prefs({"primary_ai": "anthropic", "headless": True, "workspace": "/etc", "evil": 1})
-    assert panel.load_app_prefs() == {"primary_ai": "anthropic", "headless": True, "tour_done": False, "dock_browser": False}
+    assert panel.load_app_prefs() == {"primary_ai": "anthropic", "headless": True, "tour_done": False, "dock_browser": False, "notify": True}
     assert panel.load_app_config().get("workspace") != "/etc"  # a window call cannot repoint the folder
 
 
@@ -767,7 +767,8 @@ def test_mailbox_login_is_checked_before_it_is_saved(tmp_path, monkeypatch):
     monkeypatch.setattr(imaplib, "IMAP4_SSL", Good)
     assert scan_panel.save_mailbox(tmp_path, "me@example.com", "abcd efgh ijkl mnop")["ok"] is True
     assert scan_panel.read_env(tmp_path)["REPLY_IMAP_PASSWORD"] == "abcdefghijklmnop"  # spaces from the Google page are dropped
-    assert scan_panel.mailbox_status(tmp_path) == {"configured": True, "user": "me@example.com"}
+    st = scan_panel.mailbox_status(tmp_path)
+    assert (st["configured"], st["user"], st["source"]) == (True, "me@example.com", "imap")
     assert scan_panel.disconnect_mailbox(tmp_path)["ok"] and scan_panel.mailbox_status(tmp_path)["configured"] is False
 
 

@@ -148,6 +148,30 @@ def load_app_config() -> Dict[str, Any]:
         return {}
 
 
+def pay_range() -> Dict[str, Any]:
+    """The wanted yearly pay range from app.json: {'min', 'max', 'currency'}; min and max are None when not set."""
+    raw = load_app_config().get("pay_range") or {}
+    def num(v):
+        try:
+            return int(float(v)) if v not in (None, "") and float(v) >= 0 else None
+        except (TypeError, ValueError):
+            return None
+    cur = str(raw.get("currency") or "GBP").upper()
+    return {"min": num(raw.get("min")), "max": num(raw.get("max")), "currency": cur if cur in ("GBP", "USD", "EUR") else "GBP"}
+
+
+def pay_fields(salary: str) -> Dict[str, Any]:
+    """pay_year (comparable yearly low, or None when unknown) and pay_tag (Below/Within/Above/'') for one job."""
+    try:
+        from services import job_terms
+    except ImportError:
+        return {"pay_year": None, "pay_tag": ""}
+    want = pay_range()
+    got = job_terms.pay_yearly(salary)
+    return {"pay_year": got.get("lo") if got and got["currency"] == want["currency"] else None,
+            "pay_tag": job_terms.pay_tag(salary, want["min"], want["max"], want["currency"])}
+
+
 def save_app_config(config: Dict[str, Any]) -> None:
     home = app_support_dir()
     home.mkdir(parents=True, exist_ok=True)
@@ -165,19 +189,24 @@ def logs_dir() -> Path:
     return Path(override) / "logs" if override else platform_support.logs_base(APP_NAME)
 
 
-APP_PREF_KEYS = ("primary_ai", "headless", "tour_done", "dock_browser", "daily_cap")
+APP_PREF_KEYS = ("primary_ai", "headless", "tour_done", "dock_browser", "daily_cap", "notify")
 
 
 def load_app_prefs() -> Dict[str, Any]:
     cfg = load_app_config()
     return {"primary_ai": cfg.get("primary_ai", "auto"), "headless": bool(cfg.get("headless", False)),
-            "dock_browser": bool(cfg.get("dock_browser", False)),
+            "dock_browser": bool(cfg.get("dock_browser", False)), "notify": bool(cfg.get("notify", True)),
             "tour_done": bool(cfg.get("tour_done")) or os.environ.get("JOB_FINDER_APP_SELFTEST") == "1"}
+
+
+_DEMO_WS: Optional[Path] = None
 
 
 def workspace_dir() -> Path:
     """Where the profile, .env, tracker and outputs live. Defaults to the app's own folder; can point at an existing
     Job Finder folder, for example the one the command line tool already uses."""
+    if _DEMO_WS is not None:                      # the sample-data demo: a temporary folder, never the real one
+        return _DEMO_WS
     chosen = load_app_config().get("workspace")
     if chosen and Path(chosen).is_dir():
         return Path(chosen)
@@ -281,6 +310,85 @@ def write_env_value(ws: Path, key: str, value: str) -> None:
     ws.mkdir(parents=True, exist_ok=True)
     path.write_text("".join(lines), encoding="utf-8")
     os.chmod(path, 0o600)
+
+
+# ── job profiles (docs/handoff/JOB_PROFILES_DESIGN.md) ──────────────────────────
+def _profile_candidate(ws: Path) -> Dict[str, Any]:
+    try:
+        return json.loads(profile_path(ws).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def profiles_list(ws: Path) -> Dict[str, Any]:
+    try:
+        with _workspace_root(ws):
+            from services import profiles
+            data = profiles.load()
+        return {"ok": True, "active": data["active"], "profiles": data["profiles"]}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)[:200]}
+
+
+def profiles_save(ws: Path, form: Dict[str, Any]) -> Dict[str, Any]:
+    try:
+        form = dict(form or {})
+        path = str(form.get("resume_path") or "").strip()
+        if path and not Path(path).expanduser().is_file():
+            return {"ok": False, "error": "That resume file does not exist."}
+        with _workspace_root(ws):
+            from services import profiles
+            saved = profiles.save(form)
+            if saved["id"] == profiles.active_id():                 # editing the active profile applies at once
+                _apply_profile(ws, saved, None)
+        return {"ok": True, "profile": saved, **profiles_list(ws)}
+    except (ValueError, KeyError) as exc:
+        return {"ok": False, "error": str(exc.args[0] if exc.args else exc)}
+
+
+def profiles_switch(ws: Path, profile_id: str) -> Dict[str, Any]:
+    try:
+        cand = _profile_candidate(ws)
+        prefs = cand.get("search_preferences") or {}
+        with _workspace_root(ws):
+            from services import profiles
+            old, new = profiles.switch(str(profile_id or ""), read_env(ws).get("MASTER_RESUME_PATH", ""), _split(prefs.get("target_roles")))
+            _apply_profile(ws, new, old)
+        return {"ok": True, **profiles_list(ws)}
+    except KeyError as exc:
+        return {"ok": False, "error": str(exc.args[0] if exc.args else exc)}
+
+
+def _apply_profile(ws: Path, new: Dict[str, Any], old: Optional[Dict[str, Any]]) -> None:
+    """Point the CV file, target roles and approved headline at `new`. Empty fields leave the current value alone."""
+    if new.get("resume_path"):
+        write_env_value(ws, "MASTER_RESUME_PATH", new["resume_path"])
+    path = profile_path(ws)
+    data = _profile_candidate(ws)
+    if not data:
+        return
+    if new.get("roles"):
+        data.setdefault("search_preferences", {})["target_roles"] = list(new["roles"])
+    cand = data.setdefault("candidate", {})
+    heads = [h for h in (cand.get("approved_headlines") or []) if h != (old or {}).get("headline")]
+    if new.get("headline") and new["headline"] not in heads:
+        heads.append(new["headline"])               # the owner's own typed words, same list cv_tailor already trusts
+    if heads or "approved_headlines" in cand:
+        cand["approved_headlines"] = heads
+    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+
+@contextlib.contextmanager
+def _workspace_root(ws: Path):
+    prev = os.environ.get("JOB_FINDER_ROOT")
+    os.environ["JOB_FINDER_ROOT"] = str(ws)
+    try:
+        yield
+    finally:
+        if prev is None:
+            os.environ.pop("JOB_FINDER_ROOT", None)
+        else:
+            os.environ["JOB_FINDER_ROOT"] = prev
 
 
 def key_status(ws: Path) -> Dict[str, Dict[str, Any]]:
@@ -1443,7 +1551,29 @@ MAILBOX_VARS = ("REPLY_IMAP_USER", "REPLY_IMAP_PASSWORD", "REPLY_IMAP_HOST")
 
 def mailbox_status(ws: Path) -> Dict[str, Any]:
     env = read_env(ws)
-    return {"configured": bool(env.get("REPLY_IMAP_USER") and env.get("REPLY_IMAP_PASSWORD")), "user": env.get("REPLY_IMAP_USER", "")}
+    google = gmail_status(ws)
+    imap = bool(env.get("REPLY_IMAP_USER") and env.get("REPLY_IMAP_PASSWORD"))
+    return {"configured": imap or google["signed_in"], "user": google["email"] if google["signed_in"] else env.get("REPLY_IMAP_USER", ""),
+            "source": "google" if google["signed_in"] else "imap" if imap else "", "google": google}
+
+
+def gmail_status(ws: Path) -> Dict[str, Any]:
+    """{'available': a Google OAuth client is configured, 'signed_in', 'email'}. Never includes a token."""
+    import gmail_oauth
+    return gmail_oauth.status(ws, read_env(ws))
+
+
+def gmail_sign_in(ws: Path) -> Dict[str, Any]:
+    import gmail_oauth
+    try:
+        return gmail_oauth.sign_in(ws, read_env(ws))
+    except Exception as exc:
+        return {"ok": False, "error": f"Google sign-in failed: {type(exc).__name__}"}
+
+
+def gmail_sign_out(ws: Path) -> Dict[str, Any]:
+    import gmail_oauth
+    return gmail_oauth.sign_out(ws)
 
 
 def save_mailbox(ws: Path, user: str, password: str, host: str = "") -> Dict[str, Any]:
@@ -1472,18 +1602,43 @@ def disconnect_mailbox(ws: Path) -> Dict[str, Any]:
     return {"ok": True}
 
 
+def _alert_replies(ws: Path, changes: List[Dict[str, str]]) -> None:
+    """A system notification for real replies, unless the owner turned notifications off. Never an error."""
+    try:
+        if load_app_prefs()["notify"]:
+            import alerts
+            alerts.notify_replies(ws, changes, notify)
+    except Exception:  # noqa: BLE001
+        log.debug("reply notification skipped", exc_info=True)
+
+
+def _alert_closing(ws: Path, rows: List[Dict[str, Any]]) -> None:
+    try:
+        if load_app_prefs()["notify"]:
+            import alerts
+            alerts.notify_closing(ws, rows, count_closing_soon, notify)
+    except Exception:  # noqa: BLE001
+        log.debug("closing notification skipped", exc_info=True)
+
+
 def check_replies(ws: Path) -> Dict[str, Any]:
     """Reads the last 30 days of the inbox, and moves matching applications to Replied, Interview, Rejected or Offer."""
     env = read_env(ws)
     user, password = env.get("REPLY_IMAP_USER", ""), env.get("REPLY_IMAP_PASSWORD", "")
-    if not (user and password):
+    use_google = gmail_status(ws)["signed_in"]          # Google sign-in wins when both are set up
+    if not (use_google or (user and password)):
         return {"ok": False, "error": "Connect a mailbox in Settings first."}
     try:
         from applications_tracker.replies import fetch_messages, find_updates
-        messages = fetch_messages(env.get("REPLY_IMAP_HOST") or "imap.gmail.com", user, password)
+        if use_google:
+            import gmail_oauth
+            messages = gmail_oauth.fetch_messages(ws, env)
+        else:
+            messages = fetch_messages(env.get("REPLY_IMAP_HOST") or "imap.gmail.com", user, password)
         changes = find_updates(read_tracker(ws, 5000), messages)
     except Exception as exc:
         return {"ok": False, "error": f"Could not read the mailbox: {str(exc)[:100]}"}
+    _alert_replies(ws, changes)
     from applications_tracker import lifecycle
     split = lifecycle.queue_or_apply(ws, changes)       # the first few moves wait for the owner's yes
     applied = [c for c in split["apply"] if set_application_stage(ws, c["url"], c["stage"]).get("ok")]
@@ -1592,6 +1747,7 @@ class Api:
             "saved_answers_count": self._saved_answers_count(ws),
             "window_prefs": polish.get_window_prefs(load_app_config()),
             "onboarding": self._onboarding(ws),
+            "demo": _DEMO_WS is not None,
         }
 
     @staticmethod
@@ -1849,6 +2005,33 @@ class Api:
         except Exception:
             log.debug("watchlist alert failed", exc_info=True)
 
+    def get_pay_range(self) -> Dict[str, Any]:
+        return {"ok": True, **pay_range()}
+
+    def save_pay_range(self, min_pay: Any = None, max_pay: Any = None, currency: str = "GBP") -> Dict[str, Any]:
+        """Stores the wanted yearly pay range. Blank = no limit on that side."""
+        def num(v):
+            text = str(v if v is not None else "").replace(",", "").replace("£", "").strip()
+            if not text:
+                return None
+            try:
+                n = float(text)
+            except ValueError:
+                raise ValueError("Pay must be a number, such as 40000.")
+            if n < 0:
+                raise ValueError("Pay cannot be negative.")
+            return int(n)
+        try:
+            lo, hi = num(min_pay), num(max_pay)
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
+        if lo is not None and hi is not None and lo > hi:
+            return {"ok": False, "error": "The minimum is above the maximum."}
+        config = load_app_config()
+        config["pay_range"] = {"min": lo, "max": hi, "currency": str(currency or "GBP").upper()}
+        save_app_config(config)
+        return {"ok": True, **pay_range()}
+
     def get_watchlist(self) -> Dict[str, Any]:
         return {"ok": True, "companies": watchlist.parse_names(load_app_config().get("watchlist") or [])}
 
@@ -1922,6 +2105,7 @@ class Api:
             "closing": str(r.get("Closing Date") or "").replace(" 00:00:00", ""),
             "url": str(r.get("Job URL") or ""),
             "salary": str(r.get("Salary") or ""),
+            **pay_fields(str(r.get("Salary") or "")),
             "sponsorship": str(r.get("Sponsorship") or ""),
             "uk_sponsor": str(r.get("UK Sponsor") or ""),
             "watch": watchlist.is_watched(str(r.get("Company") or ""), load_app_config().get("watchlist") or []),
@@ -1952,6 +2136,8 @@ class Api:
             approved = len(active_approved)
             applied = sum(1 for r in scanned_rows if str(r.get("Applied") or "No") == "Yes" or str(r.get("Status") or "") == "Applied")
             closing_soon = count_closing_soon(scanned_rows)
+            if closing_soon:
+                _alert_closing(ws, scanned_rows)
         counts = {
             "scanned": scanned, "approved": approved, "packs_ready": packs_ready,
             "needs_signoff": needs_signoff, "ready_to_apply": ready_to_apply, "applied": applied, "closing_soon": closing_soon,
@@ -1975,8 +2161,11 @@ class Api:
             from services import searches
             cur = searches.current_name() or ""
             items = []
+            from services import profiles
             for s in searches.list_searches():
                 meta = s.meta or {}
+                if not profiles.owns(meta, s.is_main):
+                    continue                          # another job profile's search: hidden, never deleted
                 c = searches.counts(s)
                 topics = meta.get("topics")
                 topic = meta.get("topic") or (", ".join(topics) if isinstance(topics, list) else str(topics or ""))
@@ -1989,6 +2178,15 @@ class Api:
                     "updated": str(meta.get("updated") or meta.get("created") or "")[:10],
                 })
             return {"ok": True, "current": cur or (items[0]["name"] if items else ""), "searches": items}
+
+    def list_profiles(self) -> Dict[str, Any]:
+        return profiles_list(workspace_dir())
+
+    def save_profile(self, form: Dict[str, Any]) -> Dict[str, Any]:
+        return profiles_save(workspace_dir(), form)
+
+    def switch_profile(self, profile_id: str) -> Dict[str, Any]:
+        return profiles_switch(workspace_dir(), profile_id)
 
     def open_scan_browser(self, site: str = "linkedin") -> Dict[str, Any]:
         """Open LinkedIn, Google or Indeed's sign-in page in the scan browser, so you can sign in once and keep it."""
@@ -2909,6 +3107,12 @@ class Api:
     def disconnect_mailbox(self) -> Dict[str, Any]:
         return disconnect_mailbox(workspace_dir())
 
+    def gmail_sign_in(self) -> Dict[str, Any]:
+        return gmail_sign_in(workspace_dir())
+
+    def gmail_sign_out(self) -> Dict[str, Any]:
+        return gmail_sign_out(workspace_dir())
+
     def check_replies_now(self) -> Dict[str, Any]:
         return check_replies(workspace_dir())
 
@@ -2927,7 +3131,8 @@ class Api:
         row = next((r for r in read_tracker(ws, 20000) if r.get("url") == url), {"url": url})
         store = lifecycle.load_store(ws)
         return {"ok": True, "timeline": lifecycle.timeline({**row, "pack_built": _pack_built_day(ws, row)}, store),
-                "contacts": store["apps"].get(url.strip(), {}).get("contacts", [])}
+                "contacts": store["apps"].get(url.strip(), {}).get("contacts", []),
+                "referrals": lifecycle.referrals_of(store, url)}
 
     def snooze_followup(self, url: str, days: int = 3) -> Dict[str, Any]:
         from applications_tracker import lifecycle
@@ -2941,6 +3146,14 @@ class Api:
     def save_contact(self, url: str, name: str, linkedin: str = "", last_contact: str = "") -> Dict[str, Any]:
         from applications_tracker import lifecycle
         return lifecycle.add_contact(workspace_dir(), url, name, linkedin, last_contact)
+
+    def save_referral(self, url: str, name: str, linkedin: str = "", asked_on: str = "", status: str = "asked", last_follow_up: str = "") -> Dict[str, Any]:
+        from applications_tracker import lifecycle
+        return lifecycle.add_referral(workspace_dir(), url, name, linkedin, asked_on, status, last_follow_up)
+
+    def delete_referral(self, url: str, name: str) -> Dict[str, Any]:
+        from applications_tracker import lifecycle
+        return lifecycle.remove_referral(workspace_dir(), url, name)
 
     def delete_contact(self, url: str, name: str) -> Dict[str, Any]:
         from applications_tracker import lifecycle
@@ -3061,6 +3274,11 @@ class Api:
         save_app_config(config)
         return {"ok": True}
 
+    def get_error_summary(self) -> Dict[str, Any]:
+        """Problems counted in the last 7 days of scan logs (read only, scrubbed)."""
+        import alerts
+        return {"ok": True, **alerts.error_summary(logs_dir(), scrub=redact)}
+
     def read_logs(self, errors_only: bool = False) -> Dict[str, Any]:
         return {"ok": True, **polish.read_logs(logs_dir(), bool(errors_only))}
 
@@ -3094,6 +3312,69 @@ class Api:
         path, as_text = targets[what]
         platform_support.open_path(path, as_text)
         return {"ok": True}
+
+    # ── backup, restore and the sample-data demo (macapp/backup.py, macapp/demo.py) ─────────
+    def backup_plan(self) -> Dict[str, Any]:
+        """What 'Back up' would put in the zip, for the Settings card."""
+        import backup
+        if _DEMO_WS is not None:
+            return {"ok": False, "error": "Exit the demo first: it has sample data only."}
+        return {"ok": True, "items": backup.plan(workspace_dir(), True), "workspace": str(workspace_dir())}
+
+    def create_backup(self, include_signins: bool = False) -> Dict[str, Any]:
+        """One .zip in Downloads. Keys, the mailbox password and the account token are never put in it."""
+        import backup
+        if _DEMO_WS is not None:
+            return {"ok": False, "error": "Exit the demo first: it has sample data only."}
+        path = backup.create_backup(workspace_dir(), Path.home() / "Downloads", load_app_config(), bool(include_signins), _app_version())
+        return {"ok": True, "path": str(path), "includes_signins": bool(include_signins)}
+
+    def choose_backup(self) -> Dict[str, Any]:
+        """Pick a backup zip and say what it holds. Writes nothing."""
+        import backup, webview
+        picked = self._window.create_file_dialog(webview.OPEN_DIALOG, file_types=("Backup (*.zip)",)) if self._window else None
+        if not picked:
+            return {"ok": False, "cancelled": True}
+        info = backup.inspect(Path(picked[0]))
+        self._backup_pick = Path(picked[0]) if info.get("ok") else None
+        return {**info, "name": Path(picked[0]).name}
+
+    def restore_backup(self, confirmed: bool = False) -> Dict[str, Any]:
+        """Restores the zip picked with choose_backup into the data folder, only when confirmed. What it replaces is kept first."""
+        import backup
+        pick = getattr(self, "_backup_pick", None)
+        if _DEMO_WS is not None:
+            return {"ok": False, "error": "Exit the demo first."}
+        if self._runner.running:
+            return {"ok": False, "error": "A run is in progress. Stop it first."}
+        if not pick:
+            return {"ok": False, "error": "Choose a backup first."}
+        res = backup.restore_backup(pick, workspace_dir(), app_support_dir() / "replaced_by_restore", bool(confirmed))
+        if res.get("ok"):
+            config = load_app_config()
+            config.update(res.pop("prefs", {}))
+            save_app_config(config)
+            self._backup_pick = None
+        return res
+
+    def start_demo(self) -> Dict[str, Any]:
+        """Switch to a temporary sample-data workspace. The real folder is not touched."""
+        import demo
+        global _DEMO_WS
+        if _DEMO_WS is not None:
+            return {"ok": True, "demo": True}
+        if self._runner.running:
+            return {"ok": False, "error": "A run is in progress. Stop it first."}
+        _DEMO_WS = demo.create_demo_workspace()
+        return {"ok": True, "demo": True}
+
+    def exit_demo(self) -> Dict[str, Any]:
+        import demo
+        global _DEMO_WS
+        if _DEMO_WS is not None:
+            demo.remove_demo_workspace(_DEMO_WS)
+            _DEMO_WS = None
+        return {"ok": True, "demo": False}
 
     def open_url(self, url: str) -> Dict[str, Any]:
         if url.startswith(("http://", "https://", "mailto:hello@job-finder.space")):

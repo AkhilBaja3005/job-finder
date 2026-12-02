@@ -214,10 +214,12 @@
         (n > 0 ? '<span class="count num">' + n + "</span>" : "") + "</button>";
     }).join("");
     const i = S.info, c = i && i.cloud;
+    const sw = $("#profile-sw"); if (sw) sw.innerHTML = profileSwitcherHtml();
     const cloud = !c ? ["", "Checking…"] : c.connected ? ["good", "Synced with job-finder.space"] : ["warn", "job-finder.space unreachable"];
     $("#conn").innerHTML = '<div class="row"><span class="dot ' + cloud[0] + '"></span>' + esc(cloud[1]) + "</div>" +
       '<div class="row"><span class="dot ' + (S.run.running ? "good pulse" : "") + '"></span>' + (S.run.running ? "Running" : "Idle") + "</div>" +
       (i ? '<div class="row" style="color:var(--text-3)">Version ' + esc(i.version) + "</div>" : "");
+    renderDemoBanner();
     const chip = $("#update-chip");
     chip.hidden = !(S.update && S.update.newer);
     if (S.update && S.update.newer) chip.textContent = "Version " + S.update.latest + " is available";
@@ -303,6 +305,7 @@
     if (view === "apply") loadApply();
     if (view === "apps" && S.apps.rows === null) loadApps();
     if (view === "settings" && S.sched === undefined) loadSchedule();
+    if (view === "settings") loadErrorSummary();
     refreshNextStep();
   }
 
@@ -349,7 +352,40 @@
       '<div style="padding:0 16px 14px;display:flex;gap:8px"><button class="btn primary" data-act="edit-about">Answer the questions</button><button class="btn" data-open="profile">Edit profile</button><button class="btn" data-act="import-profile">Import profile.json…</button></div></section>';
   }
 
+  /* ── Job profiles: switcher in the sidebar, editor in Settings ───────────── */
+  async function loadProfiles() {
+    const r = await call("list_profiles");
+    if (r && r.ok) { S.profiles = r.profiles || []; S.activeProfile = r.active || "default"; renderShell(); if (S.view === "settings") renderSettings(); }
+  }
+  function profileSwitcherHtml() {
+    if (!S.profiles || S.profiles.length < 2) return "";
+    return '<div class="row"><select class="input" id="profile-switch" aria-label="Job profile" style="width:100%">' +
+      S.profiles.map((p) => '<option value="' + esc(p.id) + '"' + (p.id === S.activeProfile ? " selected" : "") + ">" + esc(p.name) + "</option>").join("") + "</select></div>";
+  }
+  function profilesRowHtml() {
+    const ps = S.profiles || [], cur = ps.find((p) => p.id === S.activeProfile) || { name: "Default" };
+    return '<div class="setting"><div class="info"><div class="t">Job profiles</div><div class="d">One setup per kind of role, for example AI or data: its own role names, headline, master CV file and saved searches. Switching hides the other profile\'s searches; nothing is deleted. Active: <strong>' + esc(cur.name) + '</strong>.</div></div>' +
+      '<div class="ctl" id="c-profiles"><button class="btn" data-act="edit-profile">Edit this profile…</button><button class="btn" data-act="new-profile">Add profile…</button></div></div>';
+  }
+  function profileFormHtml(p) {
+    const f = (id, label, val, ph) => '<input class="input" id="pf-' + id + '" value="' + esc(val || "") + '" placeholder="' + esc(ph) + '" aria-label="' + label + '" style="min-width:220px">';
+    return '<span class="keybox" style="flex-wrap:wrap">' + (p && p.id ? "" : f("name", "Profile name", "", "Name, e.g. Data roles")) +
+      f("roles", "Target role names", (p && p.roles || []).join(", "), "Roles, comma separated") +
+      f("headline", "Preferred headline", p && p.headline, "Headline (optional, your own words)") +
+      f("resume", "Master CV file path", p && p.resume_path, "Master CV path (blank keeps the current one)") +
+      '<input type="hidden" id="pf-id" value="' + esc((p && p.id) || "") + '"><button class="btn primary" data-act="save-profile">Save</button><button class="btn" data-act="cancel-profile">Cancel</button></span>';
+  }
+
+  async function switchProfile(id) {
+    const r = await call("switch_profile", id);
+    if (!r || !r.ok) { toast((r && r.error) || "Could not switch.", "bad"); return; }
+    S.profiles = r.profiles; S.activeProfile = r.active; S.form.search = ""; S.form.topic = ""; S.form.topics = [];
+    toast("Switched to " + ((S.profiles.find((p) => p.id === r.active) || {}).name || "profile") + "."); renderShell();
+    await Promise.all([loadSearches(), refreshInfo()]); if (S.view === "settings") renderSettings();
+  }
+
   async function loadSearches() {
+    loadProfiles();
     const r = await call("list_searches");
     if (r && r.ok) {
       S.searches = r.searches || [];
@@ -608,9 +644,34 @@
     if (S.view === "review") renderReview();
     const r = await call("list_jobs", S.review.search || null);
     S.review.jobs = r && r.ok && Array.isArray(r.jobs) ? r.jobs : [];
+    await loadPayRange();
     S.review.loading = false;
     if (S.view === "review") renderReview();
   }
+
+  /* ── Wanted pay range (Review) ── */
+  const CUR_SYM = { GBP: "£", USD: "$", EUR: "€" };
+  async function loadPayRange() { const r = await call("get_pay_range"); S.payRange = r && r.ok ? r : { min: null, max: null, currency: "GBP" }; }
+  function payRangeLabel() {
+    const r = S.payRange || {}, sym = CUR_SYM[r.currency] || "£", k = (n) => sym + (n >= 1000 && n % 1000 === 0 ? n / 1000 + "k" : Number(n).toLocaleString("en-GB"));
+    if (r.min == null && r.max == null) return "Set wanted pay";
+    return "Wanted pay: " + (r.min != null && r.max != null ? k(r.min) + "–" + k(r.max) : r.min != null ? k(r.min) + "+" : "up to " + k(r.max));
+  }
+  async function editPayRange() {
+    const r = S.payRange || { min: null, max: null, currency: "GBP" };
+    const ok = await dialog({
+      title: "Wanted yearly pay", confirm: "Save",
+      body: '<p class="help">Yearly pay you want. Each posting is tagged Below, Within or Above this range. Day, hour and month rates are converted to a year (260 days, 1,950 hours). Leave a box empty for no limit.</p>' +
+        '<div class="grid2"><select class="select" id="pr-cur" aria-label="Currency">' + ["GBP", "USD", "EUR"].map((c) => '<option value="' + c + '"' + (r.currency === c ? " selected" : "") + ">" + c + "</option>").join("") + "</select>" +
+        '<span></span><input class="input" id="pr-min" inputmode="numeric" placeholder="Minimum, e.g. 35000" aria-label="Minimum yearly pay" value="' + esc(r.min == null ? "" : r.min) + '">' +
+        '<input class="input" id="pr-max" inputmode="numeric" placeholder="Maximum, e.g. 45000" aria-label="Maximum yearly pay" value="' + esc(r.max == null ? "" : r.max) + '"></div>',
+      collect: (w) => ({ min: $("#pr-min", w).value, max: $("#pr-max", w).value, cur: $("#pr-cur", w).value }),
+    });
+    if (!ok) return;
+    const res = await call("save_pay_range", ok.min, ok.max, ok.cur);
+    if (res && res.ok) { toast("Wanted pay saved."); await loadReview(); } else toast((res && res.error) || "Could not save.", "bad");
+  }
+  const payTagHtml = (j) => (j.pay_tag ? " " + badge(j.pay_tag, j.pay_tag === "Below" ? "warn" : j.pay_tag === "Within" ? "good" : "accent") : "");
 
   function loadReviewPrefs() {
     try { const p = JSON.parse(localStorage.getItem("jf.review") || "{}"); return { filter: p.filter || "all", sort: p.sort && p.sort.key ? p.sort : { key: "", dir: "desc" }, platform: p.platform || "" }; }
@@ -627,6 +688,7 @@
     company: (a, b) => a.company.localeCompare(b.company),
     platform: (a, b) => (a.platform || "").localeCompare(b.platform || ""),
     fit: (a, b) => (Number(a.fit) || 0) - (Number(b.fit) || 0),
+    pay: (a, b) => (a.pay_year || 0) - (b.pay_year || 0),
     closing: (a, b) => (a.closing || "9999").localeCompare(b.closing || "9999"),
   };
   async function loadDropped() {
@@ -660,9 +722,13 @@
     else if (rv.terms === "nosponsor") jobs = jobs.filter((j) => j.sponsorship !== "No sponsorship");
     else if (rv.terms === "sponsor") jobs = jobs.filter((j) => j.sponsorship === "Sponsorship offered" || j.uk_sponsor === "Yes");
     else if (rv.terms === "salary") jobs = jobs.filter((j) => j.salary);
+    else if (rv.terms === "paybelow") jobs = jobs.filter((j) => j.pay_tag === "Below");
+    else if (rv.terms === "paywithin") jobs = jobs.filter((j) => j.pay_tag === "Within");
+    else if (rv.terms === "payunknown") jobs = jobs.filter((j) => !j.pay_tag);
     const q = rv.query.trim().toLowerCase();
     if (q) jobs = jobs.filter((j) => (j.company + " " + j.role + " " + j.level + " " + (j.platform || "")).toLowerCase().includes(q));
     if (rv.sort.key && SORTERS[rv.sort.key]) { const f = SORTERS[rv.sort.key], dir = rv.sort.dir === "asc" ? 1 : -1; jobs = jobs.slice().sort((a, b) => dir * f(a, b)); }
+    if (rv.sort.key === "pay") jobs = jobs.filter((j) => j.pay_year != null).concat(jobs.filter((j) => j.pay_year == null));   // unknown pay always last
     return jobs;
   }
 
@@ -701,8 +767,9 @@
         "</div>" +
         platformSelectHtml() +
         '<select class="select" id="rev-terms" aria-label="Pay and sponsorship filter" style="width:auto">' +
-          [["", "Any pay or visa"], ["watch", "Watchlist companies"], ["nosponsor", "Hide 'No sponsorship'"], ["sponsor", "Sponsors only"], ["salary", "Pay stated"]].map(([v, l]) => '<option value="' + v + '"' + (rv.terms === v ? " selected" : "") + ">" + l + "</option>").join("") + "</select>" +
+          [["", "Any pay or visa"], ["watch", "Watchlist companies"], ["nosponsor", "Hide 'No sponsorship'"], ["sponsor", "Sponsors only"], ["salary", "Pay stated"], ["paybelow", "Pay below my range"], ["paywithin", "Pay within my range"], ["payunknown", "Pay unknown"]].map(([v, l]) => '<option value="' + v + '"' + (rv.terms === v ? " selected" : "") + ">" + l + "</option>").join("") + "</select>" +
         '<div style="margin-left:auto;display:flex;gap:8px">' +
+          '<button class="btn quiet" data-act="pay-range" title="Your wanted yearly pay. Postings are tagged Below, Within or Above it.">' + esc(payRangeLabel()) + "</button>" +
           '<button class="btn quiet" data-act="export-jobs" title="Save this list as a CSV in Downloads">Export CSV</button>' +
           '<button class="btn quiet" data-act="bulk-approve" title="Approve every pending job on one platform and/or only Core matches">Bulk approve…</button>' +
           (rv.selected.size ? '<span class="sel-count" role="status">' + rv.selected.size + ' selected</span><button class="btn" data-act="approve-selected">Approve</button><button class="btn" data-act="revoke-selected">Revoke</button>' : "") +
@@ -732,7 +799,7 @@
     const allChecked = jobs.length > 0 && jobs.every((j) => rv.selected.has(j.id));
     body.innerHTML = '<div class="table-wrap"><table><thead><tr>' +
       '<th scope="col" class="chk-col"><input type="checkbox" id="rev-all"' + (allChecked ? " checked" : "") + ' aria-label="Select all"></th>' +
-      sortTh("company", "Job") + sortTh("platform", "Platform") + '<th scope="col">Match</th>' + sortTh("fit", "Fit") + '<th scope="col">Pay</th><th scope="col">Visa</th>' + sortTh("closing", "Closing") + '<th scope="col">Status</th><th scope="col" aria-label="Actions"></th></tr></thead><tbody>' +
+      sortTh("company", "Job") + sortTh("platform", "Platform") + '<th scope="col">Match</th>' + sortTh("fit", "Fit") + sortTh("pay", "Pay") + '<th scope="col">Visa</th>' + sortTh("closing", "Closing") + '<th scope="col">Status</th><th scope="col" aria-label="Actions"></th></tr></thead><tbody>' +
       jobs.map((j) => {
         const fit = Number(j.fit) || 0;
         const matchKind = /core/i.test(j.match) ? "accent" : "";
@@ -743,7 +810,7 @@
           "<td>" + (j.match ? badge(j.match, matchKind) : "—") + "</td>" +
           '<td><span class="score num"><span class="bar"><i style="width:' + Math.min(100, fit) + '%"></i></span>' + fit + "%" + (j.scored_by ? '<span class="src' + (j.scored_by === "AI" ? " ai" : "") + '">' + esc(j.scored_by) + "</span>" : "") + "</span>" +
             (j.scored_reason ? '<div class="why-kw" title="' + esc(j.scored_reason) + '">' + esc(j.scored_by || "Keyword") + ": " + esc(j.scored_reason) + "</div>" : "") + "</td>" +
-          '<td class="num pay">' + (j.salary ? esc(j.salary) : "—") + "</td>" +
+          '<td class="num pay">' + (j.salary ? esc(j.salary) : "—") + payTagHtml(j) + "</td>" +
           '<td class="visa">' + (j.sponsorship ? badge(j.sponsorship, j.sponsorship === "No sponsorship" ? "warn" : "good") : "") + (j.uk_sponsor === "Yes" ? badge("UK licensed", "good") : "") + (j.sponsorship || j.uk_sponsor === "Yes" ? "" : "—") + "</td>" +
           '<td class="num">' + (j.closing ? esc(j.closing) + (daysToClose(j) !== null && daysToClose(j) >= 0 && daysToClose(j) <= 3 ? " " + badge(daysToClose(j) === 0 ? "Today" : daysToClose(j) + "d left", "warn") : "") : "—") + "</td>" +
           "<td>" + badge(j.approved ? "Approved" : "Pending", j.approved ? "good" : "") + "</td>" +
@@ -1241,8 +1308,29 @@
         '<button class="btn" data-mv-url="' + esc(p.url) + '" data-mv-stage="' + esc(p.stage) + '" data-mv-ok="1">Confirm</button><button class="btn quiet" data-mv-url="' + esc(p.url) + '" data-mv-stage="' + esc(p.stage) + '" data-mv-ok="0">Ignore</button></div>').join("") + "</div>" : "";
     const rem = x.reminders.length ? '<div class="card-pad"><h3>Follow up</h3>' + x.reminders.slice(0, 8).map((r) => '<div class="row-line"><span><strong>' + esc(r.company) + "</strong> " + esc(r.title) + ' <span class="help">applied ' + r.days + " days ago (day " + r.due + " reminder)</span></span>" +
       '<button class="btn quiet" data-followup="' + esc(r.url) + '" data-followup-id="">Draft</button><button class="btn quiet" data-snooze="' + esc(r.url) + '">Snooze 3 days</button><button class="btn quiet" data-replied="' + esc(r.url) + '">Mark replied</button></div>').join("") + "</div>" : "";
+    const nudge = referralNudgeHtml(x.referral_nudges);
     return '<section class="card" aria-label="Funnel"><div class="card-pad"><h3>Last 8 weeks</h3><p class="help">' + keys.map(([k, l]) => l + " " + t[k]).join(" · ") + '</p><div class="fn">' + bars + '</div><div class="fn-key">' +
-      keys.map(([k, l]) => '<span><i class="fn-' + k + '"></i>' + l + "</span>").join("") + '</div></div><div class="card-pad"><h3>Which platform replies most</h3>' + rate(x.summary.by_platform) + "<h3>Which level replies most</h3>" + rate(x.summary.by_level) + "</div>" + pending + rem + "</section>";
+      keys.map(([k, l]) => '<span><i class="fn-' + k + '"></i>' + l + "</span>").join("") + '</div></div><div class="card-pad"><h3>Which platform replies most</h3>' + rate(x.summary.by_platform) + "<h3>Which level replies most</h3>" + rate(x.summary.by_level) + "</div>" + pending + rem + nudge + "</section>";
+  }
+  /* ── Referral asks ── */
+  const REF_STATUSES = [["asked", "Asked"], ["replied", "Replied"], ["referred", "Referred"], ["declined", "Declined"]];
+  function referralNudgeHtml(list) {
+    if (!list || !list.length) return "";
+    return '<div class="card-pad"><h3>Referral follow-ups</h3>' + list.slice(0, 8).map((n) => '<div class="row-line"><span><strong>' + esc(n.name) + "</strong> for " + esc(n.company || "an application") + " " + esc(n.title) +
+      ' <span class="help">asked ' + n.days + " days ago, no reply</span></span>" +
+      (n.linkedin ? '<a class="btn quiet" href="' + esc(n.linkedin) + '" target="_blank" rel="noopener">LinkedIn</a>' : "") +
+      '<button class="btn quiet" data-timeline="' + esc(n.url) + '">Open</button></div>').join("") + "</div>";
+  }
+  function referralsHtml(url, refs) {
+    const list = (refs || []).length ? '<ul class="plain">' + refs.map((c) => "<li>" + (c.linkedin ? '<a href="' + esc(c.linkedin) + '" target="_blank" rel="noopener">' + esc(c.name) + "</a>" : esc(c.name)) + " " +
+      badge((REF_STATUSES.find((x) => x[0] === c.status) || ["", c.status])[1], c.status === "referred" ? "good" : c.status === "declined" ? "warn" : "") +
+      ' <span class="help">on ' + esc(c.asked_on) + (c.last_follow_up ? " · last follow-up " + esc(c.last_follow_up) : "") + "</span>" +
+      ' <button class="btn quiet" data-rm-referral="' + esc(JSON.stringify([url, c.name])) + '">Remove</button></li>').join("") + "</ul>" : '<p class="help">No referral asks yet.</p>';
+    return "<h3>Referrals</h3>" + list +
+      '<div class="grid2"><input class="input" id="rf-name" placeholder="Who you asked" aria-label="Referral contact name"><input class="input" id="rf-link" placeholder="LinkedIn profile link" aria-label="Referral LinkedIn link">' +
+      '<input class="input" id="rf-asked" placeholder="Date asked (YYYY-MM-DD, empty = today)" aria-label="Date asked"><input class="input" id="rf-follow" placeholder="Last follow-up (YYYY-MM-DD)" aria-label="Last follow-up date">' +
+      '<select class="select" id="rf-status" aria-label="Referral status">' + REF_STATUSES.map(([v, l]) => '<option value="' + v + '">' + l + "</option>").join("") + "</select></div>" +
+      '<p class="help">Fill the referral boxes and press Save to record an ask; fill the contact boxes above it instead for a recruiter.</p>';
   }
   const dupNote = (r) => (r && r.duplicates && r.duplicates.length ? " Already tracked on " + r.duplicates.map((x) => x.platform + " (" + x.company + ")").join(", ") + "." : "");
   async function openTimeline(url) {
@@ -1254,11 +1342,17 @@
     const contacts = r.contacts.length ? "<ul class=\"plain\">" + r.contacts.map((c) => "<li>" + (c.linkedin ? '<a href="' + esc(c.linkedin) + '" target="_blank" rel="noopener">' + esc(c.name) + "</a>" : esc(c.name)) + (c.last_contact ? ' <span class="help">last contact ' + esc(c.last_contact) + "</span>" : "") +
       ' <button class="btn quiet" data-rm-contact="' + esc(JSON.stringify([url, c.name])) + '">Remove</button></li>').join("") + "</ul>" : '<p class="help">No contacts yet.</p>';
     const ok = await dialog({
-      title: (row.company || "Application") + ": timeline", confirm: "Save contact",
+      title: (row.company || "Application") + ": timeline", confirm: "Save",
       body: steps + "<h3>Recruiter and contacts</h3>" + contacts +
-        '<div class="grid2"><input class="input" id="ct-name" placeholder="Name" aria-label="Contact name"><input class="input" id="ct-link" placeholder="LinkedIn profile link" aria-label="LinkedIn link"><input class="input" id="ct-last" placeholder="Last contact (YYYY-MM-DD)" aria-label="Last contact date"></div>',
-      collect: (w) => ({ name: $("#ct-name", w).value, link: $("#ct-link", w).value, last: $("#ct-last", w).value }),
+        '<div class="grid2"><input class="input" id="ct-name" placeholder="Name" aria-label="Contact name"><input class="input" id="ct-link" placeholder="LinkedIn profile link" aria-label="LinkedIn link"><input class="input" id="ct-last" placeholder="Last contact (YYYY-MM-DD)" aria-label="Last contact date"></div>' + referralsHtml(url, r.referrals),
+      collect: (w) => ({ name: $("#ct-name", w).value, link: $("#ct-link", w).value, last: $("#ct-last", w).value,
+        rf: { name: $("#rf-name", w).value, link: $("#rf-link", w).value, asked: $("#rf-asked", w).value, follow: $("#rf-follow", w).value, status: $("#rf-status", w).value } }),
     });
+    if (ok && ok.rf.name.trim()) {
+      const res = await call("save_referral", url, ok.rf.name, ok.rf.link, ok.rf.asked, ok.rf.status, ok.rf.follow);
+      if (res && res.ok) toast("Referral saved."); else toast((res && res.error) || "Could not save.", "bad");
+      openTimeline(url); return;
+    }
     if (ok && ok.name) {
       const res = await call("save_contact", url, ok.name, ok.link, ok.last);
       if (res && res.ok) { toast("Contact saved."); openTimeline(url); } else toast((res && res.error) || "Could not save.", "bad");
@@ -1331,6 +1425,19 @@
       '<div class="gate-fine">We only receive your name and email from Google. Your API keys and resume file stay on this computer.</div></div>';
   }
   async function loadSchedule() { const r = await call("schedule_status"); if (r && r.ok) { S.sched = r; if (S.view === "settings") renderSettings(); } }
+  async function loadErrorSummary() { const r = await call("get_error_summary"); if (r && r.ok) { S.errSum = r; if (S.view === "settings") renderSettings(); } }
+  function notifyRowsHtml(i, row) {
+    const on = (i.app_prefs || {}).notify !== false, e = S.errSum;
+    const sw = '<span class="switch"><input type="checkbox" id="f-notify" aria-label="Desktop notifications"' + (on ? " checked" : "") + "><i></i></span>";
+    let body = "Reading the logs…";
+    if (e) {
+      body = esc(e.text) + (e.top ? " Most common: " + esc(e.top.label) + ". " + esc(e.top.fix) : "");
+      if (e.items.length) body += "<ul>" + e.items.map((x) => "<li>" + esc(x.count + " × " + x.label + ". " + x.fix) + "</li>").join("") + "</ul>";
+    }
+    return '<div class="sect-title">Notifications and problems</div><section class="card">' +
+      row("Desktop notifications", "A system notification when a real reply arrives (not receipts) and when a job closes within 3 days.", sw) +
+      row("Last 7 days", body, "", "error-summary") + "</section>";
+  }
   function renderSettings() {
     const i = S.info; if (!i) { $("#view").innerHTML = head("Settings", "") + '<div class="scroll"><div class="skeleton"></div></div>'; return; }
     const br = i.browser, cl = i.cloud || {}, mb = i.mailbox || {}, pp = i.portal_password || {};
@@ -1351,8 +1458,9 @@
       '<div class="sect-title">Connections</div><section class="card">' +
         row("Your account", cl.connected ? "Signed in with Google as " + esc(cl.email || (i.session || {}).email || "") + ". Your applications are saved to your job-finder.space account and show on the website and in the extension." : esc(cl.error || "Checking your sign-in…"),
           (cl.connected ? badge("Connected", "good") : badge("Unreachable", "warn")) + '<button class="btn" data-act="sync-cloud">' + icon("refresh") + 'Sync now</button><button class="btn" data-act="disconnect-sync">Sign out</button><button class="btn danger" data-act="delete-account">Delete account…</button>', "c-sync") +
-        row("Reply detection", mb.configured ? "Reads the last 30 days of " + esc(mb.user) + " for replies from employers and marks them (reply, interview, rejected, offer). Read only: nothing is sent, deleted or marked read." : "Optional. Connect a mailbox with an app password and replies from employers are marked for you. Automated 'we got your application' mails are ignored.",
-          badge("Beta", "accent") + (mb.configured ? '<button class="btn" data-act="check-replies">' + icon("refresh") + 'Check now</button><button class="btn" data-act="disconnect-mailbox">Disconnect</button>' : '<button class="btn" data-act="add-mailbox">Connect…</button>'), "c-mailbox") +
+        row("Reply detection", mb.configured ? "Reads the last 30 days of " + esc(mb.user) + " for replies from employers and marks them (reply, interview, rejected, offer). Read only: nothing is sent, deleted or marked read." : "Optional. Sign in with Google (read-only access, needs a one-time setup in docs/GMAIL_OAUTH_SETUP.md) or use an app password, and replies from employers are marked for you. Automated 'we got your application' mails are ignored.",
+          badge("Beta", "accent") + (mb.configured ? '<button class="btn" data-act="check-replies">' + icon("refresh") + 'Check now</button>' + (mb.source === "google" ? '<button class="btn" data-act="gmail-sign-out">Sign out of Google</button>' : '<button class="btn" data-act="disconnect-mailbox">Disconnect</button>') : '<button class="btn" data-act="gmail-sign-in">Sign in with Google</button><button class="btn" data-act="add-mailbox">Use an app password…</button>'), "c-mailbox") +
+        profilesRowHtml() +
         row("Daily run", S.sched && S.sched.enabled ? "Runs every day at " + String(S.sched.hour).padStart(2, "0") + ":" + String(S.sched.minute).padStart(2, "0") + (S.sched.real ? ", applying for real." : " as a practice run (nothing is submitted).") + " If a mailbox is connected it also reads it for replies. The Mac must be awake; the app does not need to be open." : "Runs a search every day at a time you choose, without opening the app, and reads your connected mailbox for replies. Starts as a practice run.",
           '<input class="input" id="sched-time" type="time" value="' + (S.sched && S.sched.enabled ? String(S.sched.hour).padStart(2, "0") + ":" + String(S.sched.minute).padStart(2, "0") : "08:00") + '" style="width:110px" aria-label="Daily run time">' +
           (S.sched && S.sched.enabled ? '<button class="btn" data-act="sched-on">Change time</button><button class="btn" data-act="sched-off">Turn off</button>' : '<button class="btn primary" data-act="sched-on">Turn on</button>')) +
@@ -1366,6 +1474,12 @@
         row("Company watchlist", (i.watchlist && i.watchlist.length) ? "Alerts you when a scan finds a role at: " + esc(i.watchlist.join(", ")) + "." : "Name companies you most want to work for. A scan alerts you when one of them has a new role.", '<span id="c-watch">' + ((i.watchlist && i.watchlist.length) ? badge(i.watchlist.length + " watched", "accent") : badge("None")) + '<button class="btn" data-act="edit-watchlist">Edit…</button></span>') +
         row("Company boards index", (i.boards && i.boards.indexing) ? (i.boards.total ? "Indexing company boards: " + i.boards.done + " / " + i.boards.total + "…" : "Indexing company boards in the background…") : (i.boards && i.boards.ready) ? "Indexed local Greenhouse/Lever/Ashby boards (updated " + esc(i.boards.updated) + ")." : "Not built yet. Indexes ~8,500 company boards for fast direct-link searches.", ((i.boards && i.boards.indexing) ? badge("Indexing", "accent") : (i.boards && i.boards.ready) ? badge("Ready", "good") : badge("Not built")) + '<button class="btn" data-act="refresh-boards"' + ((i.boards && i.boards.indexing) ? " disabled" : "") + ">" + icon("refresh") + "Refresh</button>") +
       "</section>" +
+      notifyRowsHtml(i, row) +
+      '<div class="sect-title">Backup and sample data</div><section class="card">' +
+        row("Back up", "Saves one .zip in Downloads: your profile, saved answers, tracker and searches, document packs, uploaded CV files and app settings. API keys, the mailbox password and your sign-in token are left out.", '<button class="btn" data-act="backup">' + icon("download") + "Back up…</button>") +
+        row("Restore from backup", "Pick a backup .zip, see what is in it, then restore into your folder. Nothing is overwritten until you confirm, and what is replaced is kept in a copy.", '<button class="btn" data-act="restore-backup">Restore…</button>') +
+        row("Try with sample data", "Opens a clearly marked demo with made-up jobs, scores, packs and replies, so you can try Review, Documents and Applications. Your real folder is not touched.", i.demo ? badge("Demo is on", "accent") + '<button class="btn" data-act="exit-demo">Exit demo</button>' : '<button class="btn" data-act="start-demo">Try it</button>') +
+      "</section>" +
       '<div class="sect-title">About</div><section class="card">' +
         row("Job Finder " + esc(i.version), S.update && S.update.newer ? "Version " + esc(S.update.latest) + " is available." : S.update ? "You are up to date." : "Check for a newer version.", '<button class="btn" data-act="check-update">Check for updates</button>' + (S.update && S.update.newer ? '<button class="btn primary" data-url="' + esc(S.update.url) + '">Download</button>' : "")) +
         row("Guided tour", "A short walk through the staged workflow.", '<button class="btn" data-act="start-tour">Take the tour</button>') +
@@ -1375,6 +1489,54 @@
         row("Keyboard shortcuts", "Press ? anywhere for the list.", '<button class="btn" data-act="show-shortcuts">Show</button>') +
       "</section></div></div>";
   }
+  /* Backup, restore and the sample-data demo */
+  function renderDemoBanner() {
+    const b = $("#demo-banner"); if (!b) return;
+    const on = !!(S.info && S.info.demo);
+    b.hidden = !on;
+    b.className = on ? "demo-banner" : "";
+    b.innerHTML = on ? '<span><strong>Demo</strong> · sample data only. Nothing here is real and your own folder is untouched.</span><button type="button" class="btn" data-act="exit-demo">Exit demo</button>' : "";
+  }
+  async function doBackup() {
+    const pl = await call("backup_plan");
+    if (!pl || !pl.ok) { toast((pl && pl.error) || "Could not read your folder.", "bad"); return; }
+    const si = (pl.items || []).find((x) => x.path === "user_data");
+    const list = (pl.items || []).filter((x) => x.path !== "user_data").map((x) => "<li>" + esc(x.label) + ' <span class="help">' + plural(x.count, "file") + "</span></li>").join("");
+    const ok = await dialog({
+      title: "Back up your data", confirm: "Back up",
+      body: "<p>The zip will hold:</p><ul class=\"plain\">" + (list || "<li>Nothing yet</li>") + "</ul><p class=\"help\">API keys, the mailbox password and your sign-in token are never included.</p>" +
+        (si ? '<label class="check-inline"><input type="checkbox" id="bk-signins"> Also include job-site sign-ins (' + plural(si.count, "file") + ')</label><p class="help">Off by default. This holds logins to LinkedIn and other sites: anyone with the file could use them. Keep it private.</p>' : ""),
+      collect: (w) => ({ signins: !!($("#bk-signins", w) || {}).checked }),
+    });
+    if (!ok) return;
+    const r = await call("create_backup", ok.signins);
+    if (r && r.ok) toast("Backup saved to " + r.path); else toast((r && r.error) || "Backup failed.", "bad");
+  }
+  async function doRestore() {
+    const info = await call("choose_backup");
+    if (!info || info.cancelled) return;
+    if (!info.ok) { toast(info.error || "Could not read that file.", "bad"); return; }
+    const list = (info.contents || []).map((x) => "<li>" + esc(x.label) + ' <span class="help">' + esc(String(x.count)) + "</span></li>").join("");
+    const ok = await dialog({
+      title: "Restore from " + info.name, icon: "alert", danger: true, confirm: "Restore",
+      body: "<p>Made " + esc(info.created || "at an unknown time") + ". It holds:</p><ul class=\"plain\">" + list + "</ul>" +
+        (info.includes_signins ? "<p><strong>It includes job-site sign-ins.</strong></p>" : "") +
+        (info.rejected ? "<p class=\"help\">" + plural(info.rejected, "unsafe or unknown entry") + " will be skipped.</p>" : "") +
+        "<p>Files with the same name in your folder are replaced. A copy of what is replaced is kept first.</p>",
+    });
+    if (!ok) return;
+    const r = await call("restore_backup", true);
+    if (r && r.ok) { toast("Restored " + plural(r.restored, "file") + (r.replaced_copy ? ". Replaced files kept in " + r.replaced_copy : ".")); setTimeout(() => location.reload(), 900); } else toast((r && r.error) || "Restore failed.", "bad");
+  }
+  async function startDemo() {
+    const r = await call("start_demo");
+    if (r && r.ok) { try { sessionStorage.setItem("jf.view", "review"); } catch (_) {} location.reload(); } else toast((r && r.error) || "Could not start the demo.", "bad");
+  }
+  async function exitDemo() {
+    const r = await call("exit_demo");
+    if (r && r.ok) location.reload(); else toast((r && r.error) || "Could not exit the demo.", "bad");
+  }
+
   function keyEditor(id) {
     const name = (PROVIDERS.find((p) => p[0] === id) || [])[1];
     const ctl = $("#c-" + id); if (!ctl) return;
@@ -1459,6 +1621,7 @@
       call("set_status", url, v).then(async (r) => { if (r && r.ok) { toast("Status updated."); await loadApps(true); await refreshInfo(); } else toast((r && r.error) || "Could not update.", "bad"); });
       return;
     }
+    if (t.id === "profile-switch") { switchProfile(t.value); return; }
     if (t.id === "rev-platform") { S.review.platform = t.value; S.review.cursor = -1; saveReviewPrefs(); renderReviewBody(); return; }
     if (t.id === "rev-terms") { S.review.terms = t.value; renderReviewBody(); return; }
     if (t.id === "rev-search") { S.review.search = t.value; S.review.selected.clear(); S.review.dropped = null; loadReview(); loadDropped(); return; }
@@ -1485,6 +1648,7 @@
       renderDocuments(); return;
     }
     if (t.id === "f-ai") { S.form.primary_ai = t.value; call("save_app_prefs", { primary_ai: t.value }); }
+    else if (t.id === "f-notify") { S.info.app_prefs = Object.assign({}, S.info.app_prefs, { notify: t.checked }); call("save_app_prefs", { notify: t.checked }); }
     else if (t.id === "f-headless") { S.form.headless = t.checked; call("save_app_prefs", { headless: t.checked }); }
     else if (t.id === "f-score-all") { S.form.score_all = t.checked; }
     else if (t.id === "ap-headless") { S.apply.headless = t.checked; }
@@ -1522,7 +1686,7 @@
     if (d.revFilter) { S.review.filter = d.revFilter; saveReviewPrefs(); renderReview(); return; }
     if (d.revSort) {
       const rv = S.review;
-      rv.sort = rv.sort.key === d.revSort ? (rv.sort.dir === "desc" ? { key: d.revSort, dir: "asc" } : { key: "", dir: "desc" }) : { key: d.revSort, dir: d.revSort === "fit" ? "desc" : "asc" };
+      rv.sort = rv.sort.key === d.revSort ? (rv.sort.dir === "desc" ? { key: d.revSort, dir: "asc" } : { key: "", dir: "desc" }) : { key: d.revSort, dir: d.revSort === "fit" || d.revSort === "pay" ? "desc" : "asc" };
       saveReviewPrefs(); renderReview(); return;
     }
     if (d.approveOne) {
@@ -1567,6 +1731,7 @@
     if (d.snooze) { const r = await call("snooze_followup", d.snooze, 3); toast(r && r.ok ? "Snoozed for 3 days." : "Could not snooze.", r && r.ok ? "" : "bad"); await loadApps(true); return; }
     if (d.replied) { const r = await call("mark_replied", d.replied); toast(r && r.ok ? "Marked as replied." : "Could not update.", r && r.ok ? "" : "bad"); await loadApps(true); return; }
     if (d.timeline) { await openTimeline(d.timeline); return; }
+    if (d.rmReferral) { const [u, n] = JSON.parse(d.rmReferral); await call("delete_referral", u, n); await openTimeline(u); return; }
     if (d.rmContact) { const [u, n] = JSON.parse(d.rmContact); await call("delete_contact", u, n); await openTimeline(u); return; }
     if ("followup" in d) {
       toast("Drafting follow-up…");
@@ -1633,6 +1798,7 @@
         if (r && r.ok) { toast("Revoked " + plural(r.revoked, "job") + "."); S.review.selected.clear(); await loadReview(); await refreshNextStep(); }
         return;
       }
+      case "pay-range": await editPayRange(); return;
       case "export-jobs": {
         const r = await call("export_jobs", S.review.search || null);
         if (r && r.ok) toast("Saved " + plural(r.count, "job") + " to " + r.path + ".");
@@ -1831,7 +1997,15 @@
         }
         return;
       }
-      case "cancel-key": return renderSettings();
+      case "cancel-key": case "cancel-profile": return renderSettings();
+      case "edit-profile": case "new-profile": { const ctl = $("#c-profiles"); if (!ctl) return; ctl.innerHTML = profileFormHtml(d.act === "edit-profile" ? (S.profiles || []).find((p) => p.id === S.activeProfile) : null); const first = ctl.querySelector("input"); if (first) first.focus(); return; }
+      case "save-profile": {
+        const v = (id) => (($("#pf-" + id) || {}).value || "").trim(), form = { id: v("id"), roles: v("roles"), headline: v("headline") };
+        if (!form.id) form.name = v("name"); if (v("resume")) form.resume_path = v("resume");
+        const r = await call("save_profile", form);
+        if (r && r.ok) { toast("Profile saved."); S.profiles = r.profiles; S.activeProfile = r.active; if (!form.id) { await switchProfile(r.profile.id); } else { renderShell(); renderSettings(); } }
+        else toast((r && r.error) || "Could not save.", "bad"); return;
+      }
       case "edit-watchlist": { const ctl = $("#c-watch"); if (!ctl) return; ctl.innerHTML = '<span class="keybox"><textarea class="input" id="wl-text" rows="3" placeholder="One company per line" spellcheck="false" aria-label="Watched companies">' + esc(((S.info || {}).watchlist || []).join("\n")) + '</textarea><button class="btn primary" data-act="save-watchlist">Save</button><button class="btn" data-act="cancel-key">Cancel</button></span>'; $("#wl-text").focus(); return; }
       case "save-watchlist": { const r = await call("save_watchlist", ($("#wl-text") || {}).value || ""); if (r && r.ok) { toast(r.companies.length ? "Watching " + plural(r.companies.length, "company") + "." : "Watchlist cleared."); await refreshInfo(); renderSettings(); } return; }
       case "edit-portal-pw": { const ctl = $("#c-portal-pw"); if (!ctl) return; ctl.innerHTML = '<span class="keybox"><input class="input" type="password" id="ki-portal-pw" placeholder="Portal sign-up password" autocomplete="off" spellcheck="false" aria-label="Portal sign-up password"><button class="btn primary" data-act="save-portal-pw">Save</button><button class="btn" data-act="cancel-key">Cancel</button></span>'; $("#ki-portal-pw").focus(); return; }
@@ -1870,6 +2044,8 @@
       case "sched-off": { await call("set_schedule", false); S.sched = await call("schedule_status"); toast("Daily run turned off."); renderSettings(); return; }
       case "add-mailbox": { const ctl = $("#c-mailbox"); if (!ctl) return; ctl.innerHTML = '<span class="keybox"><input class="input" id="mb-user" type="email" placeholder="you@gmail.com" autocomplete="off" aria-label="Mailbox address"><input class="input" id="mb-pass" type="password" placeholder="App password" autocomplete="off" aria-label="App password"><button class="btn primary" data-act="save-mailbox">Connect</button><button class="btn" data-act="cancel-key">Cancel</button></span>'; $("#mb-user").focus(); return; }
       case "save-mailbox": { const r = await call("save_mailbox", $("#mb-user").value, $("#mb-pass").value, ""); if (r && r.ok) { toast("Mailbox connected."); await refreshInfo(); renderSettings(); } else toast((r && r.error) || "Could not connect.", "bad"); return; }
+      case "gmail-sign-in": { toast("Finish signing in in your browser (read-only access to your mail)…"); const r = await call("gmail_sign_in"); if (r && r.ok) { toast("Signed in with Google" + (r.email ? " as " + r.email : "") + "."); await refreshInfo(); renderSettings(); } else toast((r && r.error) || "Could not sign in.", "bad"); return; }
+      case "gmail-sign-out": { await call("gmail_sign_out"); toast("Signed out of Google. The saved sign-in was deleted from this Mac."); await refreshInfo(); renderSettings(); return; }
       case "disconnect-mailbox": { await call("disconnect_mailbox"); toast("Mailbox disconnected."); await refreshInfo(); renderSettings(); return; }
       case "check-replies": { toast("Checking your mailbox…"); const r = await call("check_replies_now"); if (r && r.ok) { toast(r.updated ? plural(r.updated, "application") + " moved forward." : "No new replies found (" + r.checked + " messages read)."); await loadApps(true); await refreshInfo(); } else toast((r && r.error) || "Could not check.", "bad"); return; }
       case "edit-answers": return void openAnswersEditor();
@@ -1891,6 +2067,10 @@
       case "toggle-dropped": { S.review.showDropped = !S.review.showDropped; renderReview(); return; }
       case "copy-log": { try { await navigator.clipboard.writeText(S.run.lines.join("\n")); toast("Log copied."); } catch (_) { toast("Could not copy the log.", "bad"); } return; }
       case "open-logs": return void call("open_path", "logs");
+      case "backup": return void doBackup();
+      case "restore-backup": return void doRestore();
+      case "start-demo": return void startDemo();
+      case "exit-demo": return void exitDemo();
       case "check-update": { const r = await call("check_update"); S.update = r && r.ok ? r : S.update; renderShell(); if (S.view === "settings") renderSettings(); if (r && r.ok && !r.newer) toast("You are on the latest version."); return; }
     }
   });
@@ -2100,7 +2280,8 @@
   }
 
   async function init() {
-    renderShell(); go("search");
+    let first = "search"; try { first = sessionStorage.getItem("jf.view") || "search"; sessionStorage.removeItem("jf.view"); } catch (_) {}
+    renderShell(); go(first);
     window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme); applyTheme(); initSidebar();
     const s = await refreshInfo(); if (!s || !s.workspace) return;
     restoreWindowPrefs(s);
@@ -2156,7 +2337,7 @@
   function onboardingHtml() {
     const o = S.info && S.info.onboarding;
     if (!o || o.dismissed || o.complete) return "";
-    return '<section class="card" aria-label="Getting started"><div class="card-head"><h2>Get started</h2><span class="sub num">' + o.done + " of " + o.total + ' done</span><div class="right"><button class="btn quiet" data-act="onb-dismiss">Hide</button></div></div><div class="checklist">' +
+    return '<section class="card" aria-label="Getting started"><div class="card-head"><h2>Get started</h2><span class="sub num">' + o.done + " of " + o.total + ' done</span><div class="right"><button class="btn" data-act="start-demo">Try with sample data</button><button class="btn quiet" data-act="onb-dismiss">Hide</button></div></div><div class="checklist">' +
       o.steps.map((st) => '<div class="check ' + (st.done ? "done" : "") + '"><span class="tick">' + icon("check") + '</span><div><div class="t">' + esc(st.label) + (st.done ? ' <span class="sr-only">(done)</span>' : "") + '</div><div class="d">' + esc(st.hint) + "</div></div>" +
         (st.done ? "" : '<button class="btn" data-goto="' + esc(st.goto) + '">Go</button>') + "</div>").join("") + "</div></section>";
   }

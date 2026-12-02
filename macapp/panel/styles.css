@@ -567,3 +567,10 @@ li.cmp-row.cmp-moved { opacity: 1; }
 .prep-n { margin-top: 6px; color: var(--text-2); font-size: 12.5px; line-height: 1.45; }
 .prep-tag { display: inline-block; margin-right: 8px; padding: 0 8px; height: 18px; line-height: 18px; border-radius: 9px; font-size: 11px; font-weight: 600; background: var(--accent-soft); color: var(--accent); }
 .prep-gap .prep-tag { background: var(--warn-soft); color: var(--warn); } .prep-confirmed .prep-tag { background: var(--good-soft); color: var(--good); }
+
+/* Demo mode banner */
+.demo-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 18px; background: var(--warn-soft); border-bottom: .5px solid var(--border, rgba(0,0,0,.12)); font-size: 12.5px; }
+.demo-banner[hidden] { display: none; }
+
+/* Settings rows that wrap a badge and a button in one span (company watchlist): space them like the other rows. */
+#c-watch { display: inline-flex; align-items: center; gap: 10px; }

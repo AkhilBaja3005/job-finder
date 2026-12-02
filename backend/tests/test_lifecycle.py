@@ -205,3 +205,65 @@ def test_approve_reports_duplicates_only_when_there_are_some(tmp_path, monkeypat
     assert out["approved"] == 1 and out["duplicates"][0]["platform"] == "LinkedIn"
     monkeypatch.setattr(panel, "read_tracker", lambda ws, n=0: [])
     assert "duplicates" not in api.approve_jobs({})
+
+
+# ── referral asks ────────────────────────────────────────────────────────────────
+def test_referral_validate_update_and_remove(tmp_path):
+    assert not lc.add_referral(tmp_path, "u", "")["ok"]
+    assert not lc.add_referral(tmp_path, "u", "Jo", linkedin="javascript:x")["ok"]
+    assert not lc.add_referral(tmp_path, "u", "Jo", status="maybe")["ok"]
+    assert not lc.add_referral(tmp_path, "u", "Jo", asked_on="yesterday")["ok"]
+    out = lc.add_referral(tmp_path, "u", "Jo", "https://linkedin.com/in/jo", today=TODAY)
+    assert out["referrals"] == [{"name": "Jo", "linkedin": "https://linkedin.com/in/jo", "asked_on": "2026-12-02", "status": "asked", "last_follow_up": ""}]
+    out = lc.add_referral(tmp_path, "u", "JO", status="REPLIED", last_follow_up="2026-12-05")
+    assert len(out["referrals"]) == 1 and out["referrals"][0]["status"] == "replied"
+    assert out["referrals"][0]["asked_on"] == "2026-12-02" and out["referrals"][0]["linkedin"]
+    assert lc.remove_referral(tmp_path, "u", "jo")["referrals"] == []
+
+
+def test_old_store_without_referrals_still_loads(tmp_path):
+    lc.save_store(tmp_path, {"apps": {"u": {"events": [], "contacts": [{"name": "R", "linkedin": "", "last_contact": ""}]}}, "pending": [], "confirmed_moves": 0})
+    store = lc.load_store(tmp_path)
+    assert lc.referrals_of(store, "u") == []
+    assert lc.add_referral(tmp_path, "u", "Jo", today=TODAY)["ok"]
+    assert lc.load_store(tmp_path)["apps"]["u"]["contacts"][0]["name"] == "R"
+
+
+def test_referral_nudge_only_after_more_than_seven_days_with_no_reply(tmp_path):
+    for name, asked, status, follow in [("Old", "2026-11-20", "asked", ""), ("Edge", "2026-11-25", "asked", ""), ("Fresh", "2026-11-30", "asked", ""),
+                                         ("Replied", "2026-11-01", "replied", ""), ("Referred", "2026-11-01", "referred", ""),
+                                         ("Declined", "2026-11-01", "declined", ""), ("Chased", "2026-11-10", "asked", "2026-11-30")]:
+        lc.add_referral(tmp_path, "u", name, asked_on=asked, status=status, last_follow_up=follow)
+    nudges = lc.referral_nudges([row(url="u")], lc.load_store(tmp_path), TODAY)
+    assert [n["name"] for n in nudges] == ["Old"]        # 'Edge' is exactly 7 days: not yet; 'Chased' was followed up 2 days ago
+    assert nudges[0]["days"] == 12 and nudges[0]["company"] == "Acme"
+    assert lc.dashboard([row(url="u")], tmp_path, TODAY)["referral_nudges"][0]["name"] == "Old"
+
+
+def test_referrals_show_in_timeline_and_csv(tmp_path):
+    lc.add_referral(tmp_path, "u", "Jo", "https://linkedin.com/in/jo", "2026-11-20", "referred", "2026-11-25")
+    store = lc.load_store(tmp_path)
+    t = lc.timeline(row(url="u", found="2026-11-01"), store)
+    assert [s["kind"] for s in t] == ["found", "referral"] and t[1]["label"] == "Referral asked" and "Jo (referred)" in t[1]["note"]
+    csv_text = lc.to_csv([row(url="u")], store)
+    assert csv_text.splitlines()[0].split(",")[-2] == "referrals"
+    assert "Jo [referred] (https://linkedin.com/in/jo) asked 2026-11-20 follow-up 2026-11-25" in csv_text
+
+
+def test_api_referrals_and_pay_range(tmp_path, monkeypatch):
+    panel = _panel()
+    monkeypatch.setattr(panel, "GATE_ENABLED", False)
+    monkeypatch.setattr(panel, "workspace_dir", lambda: tmp_path)
+    monkeypatch.setattr(panel, "read_tracker", lambda ws, n=0: [row(url="u1")])
+    monkeypatch.setattr(panel, "app_support_dir", lambda: tmp_path / "home")
+    api = panel.Api.__new__(panel.Api)
+    assert api.save_referral("u1", "Jo", "", "2026-11-01")["ok"]
+    assert api.get_timeline("u1")["referrals"][0]["name"] == "Jo"
+    assert api.delete_referral("u1", "Jo")["referrals"] == []
+    assert api.get_pay_range() == {"ok": True, "min": None, "max": None, "currency": "GBP"}
+    assert not api.save_pay_range("abc", "")["ok"] and not api.save_pay_range("-5", "")["ok"] and not api.save_pay_range("50000", "40000")["ok"]
+    assert api.save_pay_range("£35,000", "45000") == {"ok": True, "min": 35000, "max": 45000, "currency": "GBP"}
+    assert panel.pay_fields("£350 a day") == {"pay_year": 91000, "pay_tag": "Above"}
+    assert panel.pay_fields("competitive") == {"pay_year": None, "pay_tag": ""}
+    assert panel.pay_fields("$90,000 a year") == {"pay_year": None, "pay_tag": ""}
+    assert api.save_pay_range("", "")["max"] is None and panel.pay_fields("£30,000 a year")["pay_tag"] == ""

@@ -37,7 +37,7 @@ COLUMNS: List[Tuple[str, int]] = [
     ("Skills %", 9), ("Experience %", 12), ("Role Fit %", 10), ("Scored By", 11), ("Matched Skills", 32),
     ("Missing Skills", 32), ("Fit Summary", 55), ("UK Sponsor", 11), ("Level", 11), ("Role Level", 11), ("Years Exp", 10), ("Match", 9), ("Salary", 18), ("Sponsorship", 17),
     ("Date Found", 12), ("Date Applied", 12), ("Notes", 40), ("Docs OK", 9), ("Cover Letter", 12),
-    ("Pack Folder", 42), ("Job URL", 55),
+    ("Pack Folder", 42), ("Job URL", 55), ("Profile", 14),
 ]
 HEADERS = [h for h, _ in COLUMNS]
 
@@ -191,6 +191,16 @@ def _clean_status(status: Any) -> str:
 
 
 # ─── the tracker ──────────────────────────────────────────────────────────────
+def _creator_profile() -> str:
+    """Job profile that found the job; blank for Default so existing workbooks and single-profile users see no change."""
+    try:
+        from . import profiles
+        pid = profiles.active_id()
+        return "" if pid == profiles.DEFAULT_ID else pid
+    except Exception:
+        return ""
+
+
 class ExcelTracker:
     def __init__(self, path: Optional[str] = None):
         self.path = os.path.abspath(path) if path else default_path()
@@ -443,6 +453,8 @@ class ExcelTracker:
                     "Applied": "Yes" if status == "Applied" else "No",
                     "Date Found": rec.get("Date Found") or date.today(),
                 })
+                if not row.get("Profile"):
+                    row["Profile"] = _creator_profile()
                 self._write_row(ws, self._next_row(ws), row)
                 added.append(row)
                 used_ids.add(row_id)
