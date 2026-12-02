@@ -96,3 +96,71 @@ def enrich_job(job: Dict[str, Any]) -> Dict[str, Any]:
             job["salary"] = sal
     job["sponsorship"] = parse_sponsorship(jd)
     return job
+
+
+# ── comparable yearly pay ────────────────────────────────────────────────────────
+WORK_DAYS_YEAR = 260        # 5 days x 52 weeks
+WORK_HOURS_YEAR = 1950      # 37.5 hours x 52 weeks
+_UNIT_PERIOD = [("hour", re.compile(r"\bhour|/\s?hr\b|\bp\.?h\.?\b|\bph\b", re.I)), ("day", re.compile(r"\bday|/\s?d\b|\bp\.?d\.?\b", re.I)),
+                ("week", re.compile(r"\bweek|/\s?wk\b|\bp\.?w\.?\b", re.I)), ("month", re.compile(r"\bmonth|/\s?mo\b|\bp\.?m\.?\b", re.I)),
+                ("year", re.compile(r"\byear|annum|/\s?yr\b|\bp\.?a\.?\b|\bannual", re.I))]
+_YEARLY_MULT = {"year": 1, "month": 12, "week": 52, "day": WORK_DAYS_YEAR, "hour": WORK_HOURS_YEAR}
+_PAY_NUMS = re.compile(rf"({_CUR})\s?({_NUM})\s?(k)?\b", re.I)
+_PAY_RANGE = re.compile(rf"({_CUR})\s?({_NUM})\s?(k)?\s?(?:-|–|—|to)\s?(?:{_CUR}\s?)?({_NUM})\s?(k)?\b", re.I)
+
+
+def pay_yearly(text: str) -> Dict[str, Any]:
+    """Comparable yearly pay from a pay string such as '£35,000-£40,000 a year' or '£350 a day'.
+
+    Returns {'lo', 'hi', 'currency'} in whole units per year, or {} when the text states no figure ('competitive',
+    'negotiable', '' ...). A figure with no period is read as yearly only when it is at least 1,000 (or ends in k);
+    a small figure with no period is unknown. Day = 260 working days, hour = 1,950 hours (37.5h x 52)."""
+    text = str(text or "")
+    nums = _PAY_NUMS.findall(text)
+    if not nums:
+        return {}
+    rng = _PAY_RANGE.search(text)
+    if rng and len(nums) <= 2:                      # "£35-40k", "$120K–150K": the second figure carries no symbol
+        sym, a, ka, b, kb = rng.groups()
+        nums = [(sym, a, ka), (sym, b, kb)]
+    sym = nums[0][0]
+    if any(n[0] != sym for n in nums):
+        return {}                                   # mixed currencies: do not guess
+    k_any = any(n[2] for n in nums)
+    vals = []
+    for i, (_, num, k) in enumerate(nums):
+        v = _amount(num, k)
+        if not k and k_any and v < 1000 and i == 0:
+            v *= 1000                               # "£35-40k"
+        vals.append(v)
+    period = next((name for name, rx in _UNIT_PERIOD if rx.search(text)), "")
+    if not period:
+        if min(vals) < 1000:
+            return {}
+        period = "year"
+    mult = _YEARLY_MULT[period]
+    lo, hi = min(vals) * mult, max(vals) * mult
+    return {"lo": round(lo), "hi": round(hi), "currency": {"£": "GBP", "$": "USD", "€": "EUR"}[sym]}
+
+
+def pay_tag(salary: str, want_min: Any = None, want_max: Any = None, currency: str = "GBP") -> str:
+    """'Below', 'Within' or 'Above' the wanted yearly range, or '' when the pay is unknown, in another currency, or no range is set.
+
+    Below: the top of the posted range is under the wanted minimum. Above: the bottom is over the wanted maximum.
+    Anything overlapping the wanted range is Within."""
+    def num(v):
+        try:
+            return float(v) if v not in (None, "") else None
+        except (TypeError, ValueError):
+            return None
+    wmin, wmax = num(want_min), num(want_max)
+    if wmin is None and wmax is None:
+        return ""
+    got = pay_yearly(salary)
+    if not got or got["currency"] != (currency or "GBP").upper():
+        return ""
+    if wmin is not None and got["hi"] < wmin:
+        return "Below"
+    if wmax is not None and got["lo"] > wmax:
+        return "Above"
+    return "Within"

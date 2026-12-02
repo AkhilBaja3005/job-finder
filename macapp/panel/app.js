@@ -609,9 +609,34 @@
     if (S.view === "review") renderReview();
     const r = await call("list_jobs", S.review.search || null);
     S.review.jobs = r && r.ok && Array.isArray(r.jobs) ? r.jobs : [];
+    await loadPayRange();
     S.review.loading = false;
     if (S.view === "review") renderReview();
   }
+
+  /* ── Wanted pay range (Review) ── */
+  const CUR_SYM = { GBP: "£", USD: "$", EUR: "€" };
+  async function loadPayRange() { const r = await call("get_pay_range"); S.payRange = r && r.ok ? r : { min: null, max: null, currency: "GBP" }; }
+  function payRangeLabel() {
+    const r = S.payRange || {}, sym = CUR_SYM[r.currency] || "£", k = (n) => sym + (n >= 1000 && n % 1000 === 0 ? n / 1000 + "k" : Number(n).toLocaleString("en-GB"));
+    if (r.min == null && r.max == null) return "Set wanted pay";
+    return "Wanted pay: " + (r.min != null && r.max != null ? k(r.min) + "–" + k(r.max) : r.min != null ? k(r.min) + "+" : "up to " + k(r.max));
+  }
+  async function editPayRange() {
+    const r = S.payRange || { min: null, max: null, currency: "GBP" };
+    const ok = await dialog({
+      title: "Wanted yearly pay", confirm: "Save",
+      body: '<p class="help">Yearly pay you want. Each posting is tagged Below, Within or Above this range. Day, hour and month rates are converted to a year (260 days, 1,950 hours). Leave a box empty for no limit.</p>' +
+        '<div class="grid2"><select class="select" id="pr-cur" aria-label="Currency">' + ["GBP", "USD", "EUR"].map((c) => '<option value="' + c + '"' + (r.currency === c ? " selected" : "") + ">" + c + "</option>").join("") + "</select>" +
+        '<span></span><input class="input" id="pr-min" inputmode="numeric" placeholder="Minimum, e.g. 35000" aria-label="Minimum yearly pay" value="' + esc(r.min == null ? "" : r.min) + '">' +
+        '<input class="input" id="pr-max" inputmode="numeric" placeholder="Maximum, e.g. 45000" aria-label="Maximum yearly pay" value="' + esc(r.max == null ? "" : r.max) + '"></div>',
+      collect: (w) => ({ min: $("#pr-min", w).value, max: $("#pr-max", w).value, cur: $("#pr-cur", w).value }),
+    });
+    if (!ok) return;
+    const res = await call("save_pay_range", ok.min, ok.max, ok.cur);
+    if (res && res.ok) { toast("Wanted pay saved."); await loadReview(); } else toast((res && res.error) || "Could not save.", "bad");
+  }
+  const payTagHtml = (j) => (j.pay_tag ? " " + badge(j.pay_tag, j.pay_tag === "Below" ? "warn" : j.pay_tag === "Within" ? "good" : "accent") : "");
 
   function loadReviewPrefs() {
     try { const p = JSON.parse(localStorage.getItem("jf.review") || "{}"); return { filter: p.filter || "all", sort: p.sort && p.sort.key ? p.sort : { key: "", dir: "desc" }, platform: p.platform || "" }; }
@@ -628,6 +653,7 @@
     company: (a, b) => a.company.localeCompare(b.company),
     platform: (a, b) => (a.platform || "").localeCompare(b.platform || ""),
     fit: (a, b) => (Number(a.fit) || 0) - (Number(b.fit) || 0),
+    pay: (a, b) => (a.pay_year || 0) - (b.pay_year || 0),
     closing: (a, b) => (a.closing || "9999").localeCompare(b.closing || "9999"),
   };
   async function loadDropped() {
@@ -661,9 +687,13 @@
     else if (rv.terms === "nosponsor") jobs = jobs.filter((j) => j.sponsorship !== "No sponsorship");
     else if (rv.terms === "sponsor") jobs = jobs.filter((j) => j.sponsorship === "Sponsorship offered" || j.uk_sponsor === "Yes");
     else if (rv.terms === "salary") jobs = jobs.filter((j) => j.salary);
+    else if (rv.terms === "paybelow") jobs = jobs.filter((j) => j.pay_tag === "Below");
+    else if (rv.terms === "paywithin") jobs = jobs.filter((j) => j.pay_tag === "Within");
+    else if (rv.terms === "payunknown") jobs = jobs.filter((j) => !j.pay_tag);
     const q = rv.query.trim().toLowerCase();
     if (q) jobs = jobs.filter((j) => (j.company + " " + j.role + " " + j.level + " " + (j.platform || "")).toLowerCase().includes(q));
     if (rv.sort.key && SORTERS[rv.sort.key]) { const f = SORTERS[rv.sort.key], dir = rv.sort.dir === "asc" ? 1 : -1; jobs = jobs.slice().sort((a, b) => dir * f(a, b)); }
+    if (rv.sort.key === "pay") jobs = jobs.filter((j) => j.pay_year != null).concat(jobs.filter((j) => j.pay_year == null));   // unknown pay always last
     return jobs;
   }
 
@@ -702,8 +732,9 @@
         "</div>" +
         platformSelectHtml() +
         '<select class="select" id="rev-terms" aria-label="Pay and sponsorship filter" style="width:auto">' +
-          [["", "Any pay or visa"], ["watch", "Watchlist companies"], ["nosponsor", "Hide 'No sponsorship'"], ["sponsor", "Sponsors only"], ["salary", "Pay stated"]].map(([v, l]) => '<option value="' + v + '"' + (rv.terms === v ? " selected" : "") + ">" + l + "</option>").join("") + "</select>" +
+          [["", "Any pay or visa"], ["watch", "Watchlist companies"], ["nosponsor", "Hide 'No sponsorship'"], ["sponsor", "Sponsors only"], ["salary", "Pay stated"], ["paybelow", "Pay below my range"], ["paywithin", "Pay within my range"], ["payunknown", "Pay unknown"]].map(([v, l]) => '<option value="' + v + '"' + (rv.terms === v ? " selected" : "") + ">" + l + "</option>").join("") + "</select>" +
         '<div style="margin-left:auto;display:flex;gap:8px">' +
+          '<button class="btn quiet" data-act="pay-range" title="Your wanted yearly pay. Postings are tagged Below, Within or Above it.">' + esc(payRangeLabel()) + "</button>" +
           '<button class="btn quiet" data-act="export-jobs" title="Save this list as a CSV in Downloads">Export CSV</button>' +
           '<button class="btn quiet" data-act="bulk-approve" title="Approve every pending job on one platform and/or only Core matches">Bulk approve…</button>' +
           (rv.selected.size ? '<span class="sel-count" role="status">' + rv.selected.size + ' selected</span><button class="btn" data-act="approve-selected">Approve</button><button class="btn" data-act="revoke-selected">Revoke</button>' : "") +
@@ -733,7 +764,7 @@
     const allChecked = jobs.length > 0 && jobs.every((j) => rv.selected.has(j.id));
     body.innerHTML = '<div class="table-wrap"><table><thead><tr>' +
       '<th scope="col" class="chk-col"><input type="checkbox" id="rev-all"' + (allChecked ? " checked" : "") + ' aria-label="Select all"></th>' +
-      sortTh("company", "Job") + sortTh("platform", "Platform") + '<th scope="col">Match</th>' + sortTh("fit", "Fit") + '<th scope="col">Pay</th><th scope="col">Visa</th>' + sortTh("closing", "Closing") + '<th scope="col">Status</th><th scope="col" aria-label="Actions"></th></tr></thead><tbody>' +
+      sortTh("company", "Job") + sortTh("platform", "Platform") + '<th scope="col">Match</th>' + sortTh("fit", "Fit") + sortTh("pay", "Pay") + '<th scope="col">Visa</th>' + sortTh("closing", "Closing") + '<th scope="col">Status</th><th scope="col" aria-label="Actions"></th></tr></thead><tbody>' +
       jobs.map((j) => {
         const fit = Number(j.fit) || 0;
         const matchKind = /core/i.test(j.match) ? "accent" : "";
@@ -744,7 +775,7 @@
           "<td>" + (j.match ? badge(j.match, matchKind) : "—") + "</td>" +
           '<td><span class="score num"><span class="bar"><i style="width:' + Math.min(100, fit) + '%"></i></span>' + fit + "%" + (j.scored_by ? '<span class="src' + (j.scored_by === "AI" ? " ai" : "") + '">' + esc(j.scored_by) + "</span>" : "") + "</span>" +
             (j.scored_reason ? '<div class="why-kw" title="' + esc(j.scored_reason) + '">' + esc(j.scored_by || "Keyword") + ": " + esc(j.scored_reason) + "</div>" : "") + "</td>" +
-          '<td class="num pay">' + (j.salary ? esc(j.salary) : "—") + "</td>" +
+          '<td class="num pay">' + (j.salary ? esc(j.salary) : "—") + payTagHtml(j) + "</td>" +
           '<td class="visa">' + (j.sponsorship ? badge(j.sponsorship, j.sponsorship === "No sponsorship" ? "warn" : "good") : "") + (j.uk_sponsor === "Yes" ? badge("UK licensed", "good") : "") + (j.sponsorship || j.uk_sponsor === "Yes" ? "" : "—") + "</td>" +
           '<td class="num">' + (j.closing ? esc(j.closing) + (daysToClose(j) !== null && daysToClose(j) >= 0 && daysToClose(j) <= 3 ? " " + badge(daysToClose(j) === 0 ? "Today" : daysToClose(j) + "d left", "warn") : "") : "—") + "</td>" +
           "<td>" + badge(j.approved ? "Approved" : "Pending", j.approved ? "good" : "") + "</td>" +
@@ -1242,8 +1273,29 @@
         '<button class="btn" data-mv-url="' + esc(p.url) + '" data-mv-stage="' + esc(p.stage) + '" data-mv-ok="1">Confirm</button><button class="btn quiet" data-mv-url="' + esc(p.url) + '" data-mv-stage="' + esc(p.stage) + '" data-mv-ok="0">Ignore</button></div>').join("") + "</div>" : "";
     const rem = x.reminders.length ? '<div class="card-pad"><h3>Follow up</h3>' + x.reminders.slice(0, 8).map((r) => '<div class="row-line"><span><strong>' + esc(r.company) + "</strong> " + esc(r.title) + ' <span class="help">applied ' + r.days + " days ago (day " + r.due + " reminder)</span></span>" +
       '<button class="btn quiet" data-followup="' + esc(r.url) + '" data-followup-id="">Draft</button><button class="btn quiet" data-snooze="' + esc(r.url) + '">Snooze 3 days</button><button class="btn quiet" data-replied="' + esc(r.url) + '">Mark replied</button></div>').join("") + "</div>" : "";
+    const nudge = referralNudgeHtml(x.referral_nudges);
     return '<section class="card" aria-label="Funnel"><div class="card-pad"><h3>Last 8 weeks</h3><p class="help">' + keys.map(([k, l]) => l + " " + t[k]).join(" · ") + '</p><div class="fn">' + bars + '</div><div class="fn-key">' +
-      keys.map(([k, l]) => '<span><i class="fn-' + k + '"></i>' + l + "</span>").join("") + '</div></div><div class="card-pad"><h3>Which platform replies most</h3>' + rate(x.summary.by_platform) + "<h3>Which level replies most</h3>" + rate(x.summary.by_level) + "</div>" + pending + rem + "</section>";
+      keys.map(([k, l]) => '<span><i class="fn-' + k + '"></i>' + l + "</span>").join("") + '</div></div><div class="card-pad"><h3>Which platform replies most</h3>' + rate(x.summary.by_platform) + "<h3>Which level replies most</h3>" + rate(x.summary.by_level) + "</div>" + pending + rem + nudge + "</section>";
+  }
+  /* ── Referral asks ── */
+  const REF_STATUSES = [["asked", "Asked"], ["replied", "Replied"], ["referred", "Referred"], ["declined", "Declined"]];
+  function referralNudgeHtml(list) {
+    if (!list || !list.length) return "";
+    return '<div class="card-pad"><h3>Referral follow-ups</h3>' + list.slice(0, 8).map((n) => '<div class="row-line"><span><strong>' + esc(n.name) + "</strong> for " + esc(n.company || "an application") + " " + esc(n.title) +
+      ' <span class="help">asked ' + n.days + " days ago, no reply</span></span>" +
+      (n.linkedin ? '<a class="btn quiet" href="' + esc(n.linkedin) + '" target="_blank" rel="noopener">LinkedIn</a>' : "") +
+      '<button class="btn quiet" data-timeline="' + esc(n.url) + '">Open</button></div>').join("") + "</div>";
+  }
+  function referralsHtml(url, refs) {
+    const list = (refs || []).length ? '<ul class="plain">' + refs.map((c) => "<li>" + (c.linkedin ? '<a href="' + esc(c.linkedin) + '" target="_blank" rel="noopener">' + esc(c.name) + "</a>" : esc(c.name)) + " " +
+      badge((REF_STATUSES.find((x) => x[0] === c.status) || ["", c.status])[1], c.status === "referred" ? "good" : c.status === "declined" ? "warn" : "") +
+      ' <span class="help">on ' + esc(c.asked_on) + (c.last_follow_up ? " · last follow-up " + esc(c.last_follow_up) : "") + "</span>" +
+      ' <button class="btn quiet" data-rm-referral="' + esc(JSON.stringify([url, c.name])) + '">Remove</button></li>').join("") + "</ul>" : '<p class="help">No referral asks yet.</p>';
+    return "<h3>Referrals</h3>" + list +
+      '<div class="grid2"><input class="input" id="rf-name" placeholder="Who you asked" aria-label="Referral contact name"><input class="input" id="rf-link" placeholder="LinkedIn profile link" aria-label="Referral LinkedIn link">' +
+      '<input class="input" id="rf-asked" placeholder="Date asked (YYYY-MM-DD, empty = today)" aria-label="Date asked"><input class="input" id="rf-follow" placeholder="Last follow-up (YYYY-MM-DD)" aria-label="Last follow-up date">' +
+      '<select class="select" id="rf-status" aria-label="Referral status">' + REF_STATUSES.map(([v, l]) => '<option value="' + v + '">' + l + "</option>").join("") + "</select></div>" +
+      '<p class="help">Fill the referral boxes and press Save to record an ask; fill the contact boxes above it instead for a recruiter.</p>';
   }
   const dupNote = (r) => (r && r.duplicates && r.duplicates.length ? " Already tracked on " + r.duplicates.map((x) => x.platform + " (" + x.company + ")").join(", ") + "." : "");
   async function openTimeline(url) {
@@ -1255,11 +1307,17 @@
     const contacts = r.contacts.length ? "<ul class=\"plain\">" + r.contacts.map((c) => "<li>" + (c.linkedin ? '<a href="' + esc(c.linkedin) + '" target="_blank" rel="noopener">' + esc(c.name) + "</a>" : esc(c.name)) + (c.last_contact ? ' <span class="help">last contact ' + esc(c.last_contact) + "</span>" : "") +
       ' <button class="btn quiet" data-rm-contact="' + esc(JSON.stringify([url, c.name])) + '">Remove</button></li>').join("") + "</ul>" : '<p class="help">No contacts yet.</p>';
     const ok = await dialog({
-      title: (row.company || "Application") + ": timeline", confirm: "Save contact",
+      title: (row.company || "Application") + ": timeline", confirm: "Save",
       body: steps + "<h3>Recruiter and contacts</h3>" + contacts +
-        '<div class="grid2"><input class="input" id="ct-name" placeholder="Name" aria-label="Contact name"><input class="input" id="ct-link" placeholder="LinkedIn profile link" aria-label="LinkedIn link"><input class="input" id="ct-last" placeholder="Last contact (YYYY-MM-DD)" aria-label="Last contact date"></div>',
-      collect: (w) => ({ name: $("#ct-name", w).value, link: $("#ct-link", w).value, last: $("#ct-last", w).value }),
+        '<div class="grid2"><input class="input" id="ct-name" placeholder="Name" aria-label="Contact name"><input class="input" id="ct-link" placeholder="LinkedIn profile link" aria-label="LinkedIn link"><input class="input" id="ct-last" placeholder="Last contact (YYYY-MM-DD)" aria-label="Last contact date"></div>' + referralsHtml(url, r.referrals),
+      collect: (w) => ({ name: $("#ct-name", w).value, link: $("#ct-link", w).value, last: $("#ct-last", w).value,
+        rf: { name: $("#rf-name", w).value, link: $("#rf-link", w).value, asked: $("#rf-asked", w).value, follow: $("#rf-follow", w).value, status: $("#rf-status", w).value } }),
     });
+    if (ok && ok.rf.name.trim()) {
+      const res = await call("save_referral", url, ok.rf.name, ok.rf.link, ok.rf.asked, ok.rf.status, ok.rf.follow);
+      if (res && res.ok) toast("Referral saved."); else toast((res && res.error) || "Could not save.", "bad");
+      openTimeline(url); return;
+    }
     if (ok && ok.name) {
       const res = await call("save_contact", url, ok.name, ok.link, ok.last);
       if (res && res.ok) { toast("Contact saved."); openTimeline(url); } else toast((res && res.error) || "Could not save.", "bad");
@@ -1538,7 +1596,7 @@
     if (d.revFilter) { S.review.filter = d.revFilter; saveReviewPrefs(); renderReview(); return; }
     if (d.revSort) {
       const rv = S.review;
-      rv.sort = rv.sort.key === d.revSort ? (rv.sort.dir === "desc" ? { key: d.revSort, dir: "asc" } : { key: "", dir: "desc" }) : { key: d.revSort, dir: d.revSort === "fit" ? "desc" : "asc" };
+      rv.sort = rv.sort.key === d.revSort ? (rv.sort.dir === "desc" ? { key: d.revSort, dir: "asc" } : { key: "", dir: "desc" }) : { key: d.revSort, dir: d.revSort === "fit" || d.revSort === "pay" ? "desc" : "asc" };
       saveReviewPrefs(); renderReview(); return;
     }
     if (d.approveOne) {
@@ -1583,6 +1641,7 @@
     if (d.snooze) { const r = await call("snooze_followup", d.snooze, 3); toast(r && r.ok ? "Snoozed for 3 days." : "Could not snooze.", r && r.ok ? "" : "bad"); await loadApps(true); return; }
     if (d.replied) { const r = await call("mark_replied", d.replied); toast(r && r.ok ? "Marked as replied." : "Could not update.", r && r.ok ? "" : "bad"); await loadApps(true); return; }
     if (d.timeline) { await openTimeline(d.timeline); return; }
+    if (d.rmReferral) { const [u, n] = JSON.parse(d.rmReferral); await call("delete_referral", u, n); await openTimeline(u); return; }
     if (d.rmContact) { const [u, n] = JSON.parse(d.rmContact); await call("delete_contact", u, n); await openTimeline(u); return; }
     if ("followup" in d) {
       toast("Drafting follow-up…");
@@ -1649,6 +1708,7 @@
         if (r && r.ok) { toast("Revoked " + plural(r.revoked, "job") + "."); S.review.selected.clear(); await loadReview(); await refreshNextStep(); }
         return;
       }
+      case "pay-range": await editPayRange(); return;
       case "export-jobs": {
         const r = await call("export_jobs", S.review.search || null);
         if (r && r.ok) toast("Saved " + plural(r.count, "job") + " to " + r.path + ".");
