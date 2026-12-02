@@ -22,9 +22,9 @@ from applications_tracker.replies import RANK, stage_of
 
 CONFIRM_FIRST = 3                     # the first N reply-detected moves wait for the owner's yes
 REMINDER_DAYS = (7, 14)
-EVENT_KINDS = ("found", "approved", "pack_built", "applied", "replied", "interview", "offer", "rejected")
+EVENT_KINDS = ("found", "approved", "pack_built", "applied", "replied", "interview", "offer", "rejected", "referral")
 TIMELINE_LABELS = {"found": "Found", "approved": "Approved", "pack_built": "Pack built", "applied": "Applied", "replied": "Reply",
-                   "interview": "Interview", "offer": "Offer", "rejected": "Rejected"}
+                   "interview": "Interview", "offer": "Offer", "rejected": "Rejected", "referral": "Referral asked"}
 
 
 def store_path(ws: Path) -> Path:
@@ -53,7 +53,7 @@ def save_store(ws: Path, store: Dict[str, Any]) -> None:
 
 
 def _app(store: Dict[str, Any], url: str) -> Dict[str, Any]:
-    return store["apps"].setdefault(url.strip(), {"events": [], "contacts": [], "snoozed_until": "", "replied_on": ""})
+    return store["apps"].setdefault(url.strip(), {"events": [], "contacts": [], "referrals": [], "snoozed_until": "", "replied_on": ""})
 
 
 def today_str(today: Optional[date] = None) -> str:
@@ -100,6 +100,9 @@ def timeline(row: Dict[str, Any], store: Dict[str, Any]) -> List[Dict[str, str]]
         steps.append({"kind": "applied", "date": _day(row["applied_on"]), "note": ""})
     if _day(row.get("pack_built")):
         steps.append({"kind": "pack_built", "date": _day(row["pack_built"]), "note": ""})
+    for ref in store["apps"].get((row.get("url") or "").strip(), {}).get("referrals", []):
+        if _day(ref.get("asked_on")):
+            steps.append({"kind": "referral", "date": _day(ref["asked_on"]), "note": f"{ref['name']} ({ref.get('status', 'asked')})"})
     steps += [dict(e) for e in store["apps"].get((row.get("url") or "").strip(), {}).get("events", [])]
     seen, out = set(), []
     for s in sorted(steps, key=lambda s: (s["date"], EVENT_KINDS.index(s["kind"]))):
@@ -288,6 +291,73 @@ def remove_contact(ws: Path, url: str, name: str) -> Dict[str, Any]:
     return {"ok": True, "contacts": app["contacts"]}
 
 
+# ── referral asks ────────────────────────────────────────────────────────────────
+REFERRAL_STATUSES = ("asked", "replied", "referred", "declined")
+REFERRAL_NUDGE_DAYS = 7
+
+
+def referrals_of(store: Dict[str, Any], url: str) -> List[Dict[str, Any]]:
+    return store["apps"].get((url or "").strip(), {}).get("referrals", [])
+
+
+def add_referral(ws: Path, url: str, name: str, linkedin: str = "", asked_on: str = "", status: str = "asked",
+                 last_follow_up: str = "", today: Optional[date] = None) -> Dict[str, Any]:
+    """Records who the owner asked for a referral on this application. Same name again updates that entry.
+    A new ask with no date is dated today; follow-up stays empty unless the owner gives one."""
+    name, linkedin = (name or "").strip()[:80], (linkedin or "").strip()[:300]
+    status = (status or "asked").strip().lower()
+    if not (url or "").strip() or not name:
+        return {"ok": False, "error": "Enter the name of the person you asked."}
+    if linkedin and not re.match(r"^https?://", linkedin):
+        return {"ok": False, "error": "The LinkedIn link must be a web address starting with https"}
+    if status not in REFERRAL_STATUSES:
+        return {"ok": False, "error": "Status must be one of: " + ", ".join(REFERRAL_STATUSES) + "."}
+    dates = {}
+    for key, raw in (("asked_on", asked_on), ("last_follow_up", last_follow_up)):
+        dates[key] = _day(raw)
+        if (raw or "").strip() and not dates[key]:
+            return {"ok": False, "error": "Enter dates as YYYY-MM-DD."}
+    store = load_store(ws)
+    refs = _app(store, url).setdefault("referrals", [])
+    for r in refs:
+        if r["name"].lower() == name.lower():
+            r.update({"linkedin": linkedin or r.get("linkedin", ""), "asked_on": dates["asked_on"] or r.get("asked_on", ""),
+                      "status": status, "last_follow_up": dates["last_follow_up"] or r.get("last_follow_up", "")})
+            break
+    else:
+        refs.append({"name": name, "linkedin": linkedin, "asked_on": dates["asked_on"] or today_str(today), "status": status,
+                     "last_follow_up": dates["last_follow_up"]})
+    save_store(ws, store)
+    return {"ok": True, "referrals": refs}
+
+
+def remove_referral(ws: Path, url: str, name: str) -> Dict[str, Any]:
+    store = load_store(ws)
+    app = _app(store, url)
+    app["referrals"] = [r for r in app.setdefault("referrals", []) if r["name"].lower() != (name or "").strip().lower()]
+    save_store(ws, store)
+    return {"ok": True, "referrals": app["referrals"]}
+
+
+def referral_nudges(rows: Iterable[Dict[str, Any]], store: Dict[str, Any], today: Optional[date] = None) -> List[Dict[str, Any]]:
+    """Referral asks still at 'asked' for more than 7 days. The clock runs from the later of the ask and the last follow-up."""
+    today = today or date.today()
+    names = {(r.get("url") or "").strip(): r for r in rows}
+    out = []
+    for url, app in store["apps"].items():
+        for ref in app.get("referrals", []):
+            since = _day(ref.get("last_follow_up")) or _day(ref.get("asked_on"))
+            if ref.get("status") != "asked" or not since:
+                continue
+            since = max(since, _day(ref.get("asked_on")) or since)
+            days = (today - datetime.strptime(since, "%Y-%m-%d").date()).days
+            if days > REFERRAL_NUDGE_DAYS:
+                row = names.get(url, {})
+                out.append({"url": url, "company": row.get("company", ""), "title": row.get("title", ""), "name": ref["name"],
+                            "linkedin": ref.get("linkedin", ""), "days": days})
+    return sorted(out, key=lambda x: -x["days"])
+
+
 # ── confirmation of reply-detected moves ─────────────────────────────────────────
 def queue_or_apply(ws: Path, changes: List[Dict[str, str]], confirm_first: int = CONFIRM_FIRST) -> Dict[str, List[Dict[str, str]]]:
     """Splits detected moves: while fewer than `confirm_first` moves have been confirmed by the owner, they wait in 'pending'."""
@@ -323,7 +393,7 @@ def resolve_pending(ws: Path, url: str, stage: str, accept: bool) -> Optional[Di
 
 
 # ── CSV export ───────────────────────────────────────────────────────────────────
-EXPORT_COLUMNS = ["company", "title", "platform", "level", "status", "ats", "found", "applied_on", "contacts", "url"]
+EXPORT_COLUMNS = ["company", "title", "platform", "level", "status", "ats", "found", "applied_on", "contacts", "referrals", "url"]
 
 
 def to_csv(rows: Iterable[Dict[str, Any]], store: Dict[str, Any]) -> str:
@@ -334,7 +404,10 @@ def to_csv(rows: Iterable[Dict[str, Any]], store: Dict[str, Any]) -> str:
         contacts = "; ".join(
             c["name"] + (f" ({c['linkedin']})" if c.get("linkedin") else "") + (f" last {c['last_contact']}" if c.get("last_contact") else "")
             for c in store["apps"].get((r.get("url") or "").strip(), {}).get("contacts", []))
-        vals = [_day(r.get(c)) if c in ("found", "applied_on") else contacts if c == "contacts" else r.get(c, "") for c in EXPORT_COLUMNS]
+        referrals = "; ".join(
+            f"{x['name']} [{x.get('status', '')}]" + (f" ({x['linkedin']})" if x.get("linkedin") else "") + (f" asked {x['asked_on']}" if x.get("asked_on") else "")
+            + (f" follow-up {x['last_follow_up']}" if x.get("last_follow_up") else "") for x in referrals_of(store, r.get("url") or ""))
+        vals = [_day(r.get(c)) if c in ("found", "applied_on") else contacts if c == "contacts" else referrals if c == "referrals" else r.get(c, "") for c in EXPORT_COLUMNS]
         # Cells that start with = + - @ would run as formulas in a spreadsheet; prefix a quote.
         w.writerow(["'" + v if isinstance(v, str) and v[:1] in "=+-@" else v for v in vals])
     return buf.getvalue()
@@ -343,5 +416,6 @@ def to_csv(rows: Iterable[Dict[str, Any]], store: Dict[str, Any]) -> str:
 def dashboard(rows: List[Dict[str, Any]], ws: Path, today: Optional[date] = None) -> Dict[str, Any]:
     store = load_store(ws)
     return {"funnel": funnel(rows, store, today=today), "summary": reply_summary(rows), "reminders": reminders(rows, store, today),
+            "referral_nudges": referral_nudges(rows, store, today),
             "pending": store["pending"], "duplicates": duplicate_groups(rows), "confirm_first": CONFIRM_FIRST,
             "confirmed_moves": store["confirmed_moves"], "generated": time.strftime("%Y-%m-%d")}

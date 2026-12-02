@@ -148,6 +148,30 @@ def load_app_config() -> Dict[str, Any]:
         return {}
 
 
+def pay_range() -> Dict[str, Any]:
+    """The wanted yearly pay range from app.json: {'min', 'max', 'currency'}; min and max are None when not set."""
+    raw = load_app_config().get("pay_range") or {}
+    def num(v):
+        try:
+            return int(float(v)) if v not in (None, "") and float(v) >= 0 else None
+        except (TypeError, ValueError):
+            return None
+    cur = str(raw.get("currency") or "GBP").upper()
+    return {"min": num(raw.get("min")), "max": num(raw.get("max")), "currency": cur if cur in ("GBP", "USD", "EUR") else "GBP"}
+
+
+def pay_fields(salary: str) -> Dict[str, Any]:
+    """pay_year (comparable yearly low, or None when unknown) and pay_tag (Below/Within/Above/'') for one job."""
+    try:
+        from services import job_terms
+    except ImportError:
+        return {"pay_year": None, "pay_tag": ""}
+    want = pay_range()
+    got = job_terms.pay_yearly(salary)
+    return {"pay_year": got.get("lo") if got and got["currency"] == want["currency"] else None,
+            "pay_tag": job_terms.pay_tag(salary, want["min"], want["max"], want["currency"])}
+
+
 def save_app_config(config: Dict[str, Any]) -> None:
     home = app_support_dir()
     home.mkdir(parents=True, exist_ok=True)
@@ -1849,6 +1873,33 @@ class Api:
         except Exception:
             log.debug("watchlist alert failed", exc_info=True)
 
+    def get_pay_range(self) -> Dict[str, Any]:
+        return {"ok": True, **pay_range()}
+
+    def save_pay_range(self, min_pay: Any = None, max_pay: Any = None, currency: str = "GBP") -> Dict[str, Any]:
+        """Stores the wanted yearly pay range. Blank = no limit on that side."""
+        def num(v):
+            text = str(v if v is not None else "").replace(",", "").replace("£", "").strip()
+            if not text:
+                return None
+            try:
+                n = float(text)
+            except ValueError:
+                raise ValueError("Pay must be a number, such as 40000.")
+            if n < 0:
+                raise ValueError("Pay cannot be negative.")
+            return int(n)
+        try:
+            lo, hi = num(min_pay), num(max_pay)
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
+        if lo is not None and hi is not None and lo > hi:
+            return {"ok": False, "error": "The minimum is above the maximum."}
+        config = load_app_config()
+        config["pay_range"] = {"min": lo, "max": hi, "currency": str(currency or "GBP").upper()}
+        save_app_config(config)
+        return {"ok": True, **pay_range()}
+
     def get_watchlist(self) -> Dict[str, Any]:
         return {"ok": True, "companies": watchlist.parse_names(load_app_config().get("watchlist") or [])}
 
@@ -1922,6 +1973,7 @@ class Api:
             "closing": str(r.get("Closing Date") or "").replace(" 00:00:00", ""),
             "url": str(r.get("Job URL") or ""),
             "salary": str(r.get("Salary") or ""),
+            **pay_fields(str(r.get("Salary") or "")),
             "sponsorship": str(r.get("Sponsorship") or ""),
             "uk_sponsor": str(r.get("UK Sponsor") or ""),
             "watch": watchlist.is_watched(str(r.get("Company") or ""), load_app_config().get("watchlist") or []),
@@ -2927,7 +2979,8 @@ class Api:
         row = next((r for r in read_tracker(ws, 20000) if r.get("url") == url), {"url": url})
         store = lifecycle.load_store(ws)
         return {"ok": True, "timeline": lifecycle.timeline({**row, "pack_built": _pack_built_day(ws, row)}, store),
-                "contacts": store["apps"].get(url.strip(), {}).get("contacts", [])}
+                "contacts": store["apps"].get(url.strip(), {}).get("contacts", []),
+                "referrals": lifecycle.referrals_of(store, url)}
 
     def snooze_followup(self, url: str, days: int = 3) -> Dict[str, Any]:
         from applications_tracker import lifecycle
@@ -2941,6 +2994,14 @@ class Api:
     def save_contact(self, url: str, name: str, linkedin: str = "", last_contact: str = "") -> Dict[str, Any]:
         from applications_tracker import lifecycle
         return lifecycle.add_contact(workspace_dir(), url, name, linkedin, last_contact)
+
+    def save_referral(self, url: str, name: str, linkedin: str = "", asked_on: str = "", status: str = "asked", last_follow_up: str = "") -> Dict[str, Any]:
+        from applications_tracker import lifecycle
+        return lifecycle.add_referral(workspace_dir(), url, name, linkedin, asked_on, status, last_follow_up)
+
+    def delete_referral(self, url: str, name: str) -> Dict[str, Any]:
+        from applications_tracker import lifecycle
+        return lifecycle.remove_referral(workspace_dir(), url, name)
 
     def delete_contact(self, url: str, name: str) -> Dict[str, Any]:
         from applications_tracker import lifecycle

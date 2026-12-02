@@ -83,6 +83,8 @@ Quality and ops
 
 ## 6c. More ideas (added Dec 2026; Agent unless marked Owner)
 - [x] Salary and visa/sponsorship: parse pay and sponsorship from the JD, show columns, filter and flag. (`job_terms.py`; Pay and Visa columns and filter in Review)
+- [x] Salary check: wanted yearly pay range (Review toolbar, saved in `app.json` `pay_range`); `job_terms.pay_yearly`/`pay_tag` convert day/hour/month/k pay to a year (260 days, 1,950 hours; 'competitive' = unknown, other currencies not compared); Below/Within/Above tag, filter and Pay sort in Review.
+- [x] Referral tracker per application (name, LinkedIn, date asked, asked/replied/referred/declined, last follow-up) in `application_events.json` `referrals`; shown in the timeline dialog, nudge in the Applications dashboard when still 'asked' after more than 7 days (clock restarts at last follow-up); in the CSV export.
 - [x] Company watchlist: target companies; alert the day a matching role appears. (Settings; notification after a scan, star in Review)
 - [x] Weekly funnel dashboard (found, approved, applied, replied, interview); builds on outcome tracking in 6b.
 - [x] Email-linked status: reply detection moves a row to Interview or Rejected automatically (owner confirms first N).
