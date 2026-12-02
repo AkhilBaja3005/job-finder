@@ -117,6 +117,7 @@ def test_api_list_dropped_and_job_reason(ws, monkeypatch):
     from backend.services import searches
     s, _ = searches.get_or_create("health-test", topics=["ml"], level="intern")
     sh.save_dropped(s.folder, [("closed", "Old", "Co", "Reed", "gone")])
+    monkeypatch.setattr(panel, "GATE_ENABLED", False)           # CI turns the Google sign-in gate on
     api = panel.Api.__new__(panel.Api)
     monkeypatch.setattr(panel, "workspace_dir", lambda: ws)
     got = api.list_dropped("health-test")
