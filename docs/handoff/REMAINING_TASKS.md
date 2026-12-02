@@ -50,7 +50,7 @@ Owner: **Agent** = a coding agent can do it. **Owner** = needs the repository ow
 Review page
 - [x] Platform column in Review (and in the search box). Not committed yet.
 - [x] Sortable columns (Fit, Closing, Platform, Company) and a Platform filter next to All / Pending / Approved.
-- [x] Closing-date alerts (done: "Nd left" badge in Review, sort by Closing; not done: home-summary line).
+- [x] Closing-date alerts (done: "Nd left" badge in Review, sort by Closing, and a "closing within 3 days" count in the next-step banner).
 - [x] Show the reason a job was dropped (level, off-topic, duplicate, closed) next to the Funnel line, with a "show dropped" list.
 - [x] Bulk actions: approve by platform, approve by match (Core only), undo last bulk approve (Review > Bulk approve…; undo covers the last bulk approve only).
 - [x] Remember filter, sort and platform across restarts (selection is not kept).

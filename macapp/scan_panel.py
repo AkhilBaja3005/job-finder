@@ -1188,6 +1188,25 @@ def _date_text(value: Any) -> str:
     return value.strftime("%Y-%m-%d") if hasattr(value, "strftime") else str(value or "")[:10]
 
 
+def count_closing_soon(rows: List[Dict[str, Any]], days: int = 3, today: Optional[date] = None) -> int:
+    """Jobs not yet applied to whose closing date is today or within the next `days` days."""
+    today = today or date.today()
+    n = 0
+    for r in rows:
+        if str(r.get("Applied") or "No") == "Yes" or str(r.get("Status") or "") in ("Applied", "Skipped"):
+            continue
+        m = re.match(r"\s*(\d{4})-(\d{2})-(\d{2})", str(r.get("Closing Date") or ""))
+        if not m:
+            continue
+        try:
+            left = (date(int(m.group(1)), int(m.group(2)), int(m.group(3))) - today).days
+        except ValueError:
+            continue
+        if 0 <= left <= days:
+            n += 1
+    return n
+
+
 def read_tracker(ws: Path, limit: int = 20000) -> List[Dict[str, str]]:
     """Applications for the Results screen, newest first. Reads the Excel workbooks; uses the old CSV only when there are none."""
     excel = _excel_rows(ws)
@@ -1840,9 +1859,10 @@ class Api:
             scanned = len(scanned_rows)
             approved = len(active_approved)
             applied = sum(1 for r in scanned_rows if str(r.get("Applied") or "No") == "Yes" or str(r.get("Status") or "") == "Applied")
+            closing_soon = count_closing_soon(scanned_rows)
         counts = {
             "scanned": scanned, "approved": approved, "packs_ready": packs_ready,
-            "needs_signoff": needs_signoff, "ready_to_apply": ready_to_apply, "applied": applied,
+            "needs_signoff": needs_signoff, "ready_to_apply": ready_to_apply, "applied": applied, "closing_soon": closing_soon,
         }
         if scanned == 0:
             return {"ok": True, "stage": "search", "title": "No jobs scanned yet", "button": "Run a search", "goto": "search", "counts": counts}

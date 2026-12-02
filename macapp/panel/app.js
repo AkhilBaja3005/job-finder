@@ -239,6 +239,7 @@
     if (c.needs_signoff) bits.push(c.needs_signoff + " need sign-off");
     if (c.ready_to_apply) bits.push(c.ready_to_apply + " ready");
     if (c.applied) bits.push(c.applied + " applied");
+    if (c.closing_soon) bits.push(c.closing_soon + " closing within 3 days");
     const showBtn = ns.button && ns.goto && ns.goto !== S.view;
     return up + '<div class="next-banner' + (ns.stage === "done" ? " done" : "") + '" role="region" aria-label="Next step">' +
       '<span class="nb-dot"></span>' +

@@ -1470,3 +1470,18 @@ def test_export_jobs_writes_a_csv_with_platform(tmp_path, monkeypatch):
         row = next(csv.DictReader(f))
     assert row["platform"] == "Greenhouse" and row["company"] == "Acme" and row["approved"] == "no"
     assert api.list_jobs("exp")["jobs"][0]["platform"] == "Greenhouse"
+
+
+def test_count_closing_soon():
+    from datetime import date
+    import scan_panel
+    rows = [
+        {"Closing Date": "2026-12-03 00:00:00"},                          # in 1 day
+        {"Closing Date": "2026-12-06"},                                    # in 4 days: too far
+        {"Closing Date": "2026-12-01"},                                    # already closed
+        {"Closing Date": "2026-12-02"},                                    # today
+        {"Closing Date": "2026-12-04", "Applied": "Yes"},                  # already applied
+        {"Closing Date": "2026-12-04", "Status": "Skipped"},
+        {"Closing Date": ""}, {"Closing Date": "not a date"},
+    ]
+    assert scan_panel.count_closing_soon(rows, 3, date(2026, 12, 2)) == 2

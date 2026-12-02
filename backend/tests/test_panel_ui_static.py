@@ -130,3 +130,7 @@ def test_review_job_column_keeps_a_readable_width():
 
 def test_bulk_approve_dialog_is_spaced():
     assert 'class="bulk-form"' in APP_JS and ".bulk-form" in CSS and ".bulk-count" in CSS
+
+
+def test_next_banner_shows_closing_soon():
+    assert "c.closing_soon" in APP_JS and "closing within 3 days" in APP_JS

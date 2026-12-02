@@ -171,7 +171,7 @@ Applied AI/ML engineer with 3+ years of experience building production GenAI and
       else if (p.state === "signed_off") { packsReady++; readyToApply++; }
     });
     const applied = rows.filter((r) => /appl|submitted/i.test(r.status)).length;
-    const counts = { scanned, approved, packs_ready: packsReady, needs_signoff: needsSignoff, ready_to_apply: readyToApply, applied };
+    const counts = { scanned, approved, packs_ready: packsReady, needs_signoff: needsSignoff, ready_to_apply: readyToApply, applied, closing_soon: 1 };
 
     if (!scanned) return { ok: true, stage: "search", title: "No jobs scanned yet", button: "Run a search", goto: "search", counts };
     if (!approved) return { ok: true, stage: "review", title: scanned + " jobs found", button: "Review them", goto: "review", counts };
