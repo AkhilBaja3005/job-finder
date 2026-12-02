@@ -30,7 +30,7 @@
       counts: { found: 0, position: 0, submitted: 0, needs_review: 0, skipped: 0 },
       exit: null, started: false, appliedRows: [],
     },
-    review: { jobs: null, loading: false, filter: "all", query: "", selected: new Set(), minAts: 75, search: "" },
+    review: Object.assign({ jobs: null, loading: false, filter: "all", query: "", selected: new Set(), minAts: 75, search: "", sort: { key: "", dir: "desc" }, platform: "", cursor: -1 }, loadReviewPrefs()),
     packs: { list: null, loading: false, selected: new Set() },
     docs: { packs: null, selectedId: null, tab: "review", data: null, loading: false },
     apply: { jobs: null, cap: { used: 0, limit: 20 }, loading: false, mode: "preview", limit: 5, headless: false, results: [] },
@@ -545,14 +545,45 @@
     if (S.view === "review") renderReview();
   }
 
+  function loadReviewPrefs() {
+    try { const p = JSON.parse(localStorage.getItem("jf.review") || "{}"); return { filter: p.filter || "all", sort: p.sort && p.sort.key ? p.sort : { key: "", dir: "desc" }, platform: p.platform || "" }; }
+    catch (_) { return {}; }
+  }
+  function saveReviewPrefs() { const r = S.review; try { localStorage.setItem("jf.review", JSON.stringify({ filter: r.filter, sort: r.sort, platform: r.platform })); } catch (_) {} }
+  /* Days until the closing date (whole days, local); null when there is none. */
+  function daysToClose(j) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(j.closing || ""); if (!m) return null;
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])), now = new Date(); now.setHours(0, 0, 0, 0);
+    return Math.round((d - now) / 86400000);
+  }
+  const SORTERS = {
+    company: (a, b) => a.company.localeCompare(b.company),
+    platform: (a, b) => (a.platform || "").localeCompare(b.platform || ""),
+    fit: (a, b) => (Number(a.fit) || 0) - (Number(b.fit) || 0),
+    closing: (a, b) => (a.closing || "9999").localeCompare(b.closing || "9999"),
+  };
+
   function filteredReviewJobs() {
     const rv = S.review;
     let jobs = rv.jobs || [];
+    if (rv.platform) jobs = jobs.filter((j) => (j.platform || "") === rv.platform);
     if (rv.filter === "pending") jobs = jobs.filter((j) => !j.approved);
     else if (rv.filter === "approved") jobs = jobs.filter((j) => j.approved);
     const q = rv.query.trim().toLowerCase();
-    if (q) jobs = jobs.filter((j) => (j.company + " " + j.role + " " + j.level).toLowerCase().includes(q));
+    if (q) jobs = jobs.filter((j) => (j.company + " " + j.role + " " + j.level + " " + (j.platform || "")).toLowerCase().includes(q));
+    if (rv.sort.key && SORTERS[rv.sort.key]) { const f = SORTERS[rv.sort.key], dir = rv.sort.dir === "asc" ? 1 : -1; jobs = jobs.slice().sort((a, b) => dir * f(a, b)); }
     return jobs;
+  }
+
+  function platformSelectHtml() {
+    const names = [...new Set((S.review.jobs || []).map((j) => j.platform).filter(Boolean))].sort();
+    if (!names.length) return "";
+    return '<select class="select" id="rev-platform" aria-label="Filter by platform" style="width:auto;min-width:130px"><option value="">All platforms</option>' +
+      names.map((n) => '<option value="' + esc(n) + '"' + (S.review.platform === n ? " selected" : "") + ">" + esc(n) + "</option>").join("") + "</select>";
+  }
+  function sortTh(key, label) {
+    const cur = S.review.sort.key === key, arrow = cur ? (S.review.sort.dir === "asc" ? " ▲" : " ▼") : "";
+    return '<th><button type="button" class="th-sort" data-rev-sort="' + key + '" aria-label="Sort by ' + label + '">' + label + arrow + "</button></th>";
   }
 
   function renderReview() {
@@ -577,7 +608,9 @@
         '<div class="seg" role="group" aria-label="Filter">' +
           [["all", "All"], ["pending", "Pending"], ["approved", "Approved"]].map(([v, l]) => '<button type="button" data-rev-filter="' + v + '" aria-pressed="' + (rv.filter === v) + '">' + l + "</button>").join("") +
         "</div>" +
+        platformSelectHtml() +
         '<div style="margin-left:auto;display:flex;gap:8px">' +
+          '<button class="btn" data-act="export-jobs" title="Save this list as a CSV in Downloads">Export CSV</button>' +
           '<button class="btn" data-act="approve-selected"' + (rv.selected.size ? "" : " disabled") + ">Approve selected</button>" +
           '<button class="btn" data-act="revoke-selected"' + (rv.selected.size ? "" : " disabled") + ">Revoke selected</button>" +
         "</div>" +
@@ -605,16 +638,17 @@
     const allChecked = jobs.length > 0 && jobs.every((j) => rv.selected.has(j.id));
     body.innerHTML = '<div class="table-wrap"><table><thead><tr>' +
       '<th class="chk-col"><input type="checkbox" id="rev-all"' + (allChecked ? " checked" : "") + ' aria-label="Select all"></th>' +
-      '<th>Job</th><th>Match</th><th>Fit</th><th>Closing</th><th>Status</th><th aria-label="Actions"></th></tr></thead><tbody>' +
+      sortTh("company", "Job") + sortTh("platform", "Platform") + '<th>Match</th>' + sortTh("fit", "Fit") + sortTh("closing", "Closing") + '<th>Status</th><th aria-label="Actions"></th></tr></thead><tbody>' +
       jobs.map((j) => {
         const fit = Number(j.fit) || 0;
         const matchKind = /core/i.test(j.match) ? "accent" : "";
-        return "<tr>" +
+        return '<tr' + (jobs[rv.cursor] === j ? ' class="cursor"' : "") + ">" +
           '<td class="chk-col"><input type="checkbox" data-rev-chk="' + esc(j.id) + '"' + (rv.selected.has(j.id) ? " checked" : "") + ' aria-label="Select ' + esc(j.role) + '"></td>' +
           '<td class="job"><div class="co">' + esc(j.company) + '</div><div class="ro">' + esc(j.role) + '<span class="src"> · ' + esc(j.level) + (j.years && j.years !== "not stated" ? " · " + esc(j.years) + " yrs" : "") + "</span></div></td>" +
+          '<td class="num">' + (j.platform ? esc(j.platform) : "—") + "</td>" +
           "<td>" + (j.match ? badge(j.match, matchKind) : "—") + "</td>" +
           '<td><span class="score num"><span class="bar"><i style="width:' + Math.min(100, fit) + '%"></i></span>' + fit + "%" + (j.scored_by ? '<span class="src' + (j.scored_by === "AI" ? " ai" : "") + '">' + esc(j.scored_by) + "</span>" : "") + "</span></td>" +
-          '<td class="num">' + (j.closing ? esc(j.closing) : "—") + "</td>" +
+          '<td class="num">' + (j.closing ? esc(j.closing) + (daysToClose(j) !== null && daysToClose(j) >= 0 && daysToClose(j) <= 3 ? " " + badge(daysToClose(j) === 0 ? "Today" : daysToClose(j) + "d left", "warn") : "") : "—") + "</td>" +
           "<td>" + badge(j.approved ? "Approved" : "Pending", j.approved ? "good" : "") + "</td>" +
           '<td class="acts">' +
             (j.url ? '<button class="btn quiet" data-url="' + esc(j.url) + '">Open</button>' : "") +
@@ -1175,6 +1209,22 @@
       if (e.key === "Enter" || e.key === ",") { e.preventDefault(); addTag(id, t.value); }
       else if (e.key === "Backspace" && !t.value && S.form[id].length) { S.form[id].pop(); renderSearch(); saveFormSoon(); const el = $('[data-tags="' + id + '"] input'); if (el) el.focus(); }
     }
+    if (S.view === "review" && !isMod(e) && !e.altKey && !(t.matches && t.matches("input, textarea, select, [contenteditable]")) && !$("#overlay").children.length) {
+      const list = filteredReviewJobs(), k = e.key.toLowerCase();
+      if (list.length && (k === "j" || k === "k")) {
+        e.preventDefault();
+        const n = list.length; S.review.cursor = k === "j" ? Math.min(n - 1, S.review.cursor + 1) : Math.max(0, S.review.cursor - 1);
+        renderReviewBody(); const row = $("#rev-body tr.cursor"); if (row) row.scrollIntoView({ block: "nearest" });
+        return;
+      }
+      const cur = list[S.review.cursor];
+      if (cur && k === "o" && cur.url) { e.preventDefault(); call("open_url", cur.url); return; }
+      if (cur && k === "a") {
+        e.preventDefault();
+        call("approve_jobs", { ids: [cur.id] }).then(async (r) => { if (r && r.ok) { toast("Approved."); await loadReview(); await refreshNextStep(); } });
+        return;
+      }
+    }
     if (isMod(e) && e.key === "Enter") {
       e.preventDefault();
       if (S.run.running) call("stop_scan");
@@ -1221,6 +1271,7 @@
       call("set_status", url, v).then(async (r) => { if (r && r.ok) { toast("Status updated."); await loadApps(true); await refreshInfo(); } else toast((r && r.error) || "Could not update.", "bad"); });
       return;
     }
+    if (t.id === "rev-platform") { S.review.platform = t.value; S.review.cursor = -1; saveReviewPrefs(); renderReviewBody(); return; }
     if (t.id === "rev-search") { S.review.search = t.value; S.review.selected.clear(); loadReview(); return; }
     if (t.id === "rev-all") {
       const jobs = filteredReviewJobs();
@@ -1279,7 +1330,12 @@
       }
       renderSearch(); return;
     }
-    if (d.revFilter) { S.review.filter = d.revFilter; renderReview(); return; }
+    if (d.revFilter) { S.review.filter = d.revFilter; saveReviewPrefs(); renderReview(); return; }
+    if (d.revSort) {
+      const rv = S.review;
+      rv.sort = rv.sort.key === d.revSort ? (rv.sort.dir === "desc" ? { key: d.revSort, dir: "asc" } : { key: "", dir: "desc" }) : { key: d.revSort, dir: d.revSort === "fit" ? "desc" : "asc" };
+      saveReviewPrefs(); renderReview(); return;
+    }
     if (d.approveOne) {
       const r = await call("approve_jobs", { ids: [d.approveOne] });
       if (r && r.ok) { toast("Approved."); await loadReview(); await refreshNextStep(); }
@@ -1377,6 +1433,12 @@
         if (!ids.length) return;
         const r = await call("revoke_jobs", { ids });
         if (r && r.ok) { toast("Revoked " + plural(r.revoked, "job") + "."); S.review.selected.clear(); await loadReview(); await refreshNextStep(); }
+        return;
+      }
+      case "export-jobs": {
+        const r = await call("export_jobs", S.review.search || null);
+        if (r && r.ok) toast("Saved " + plural(r.count, "job") + " to " + r.path + ".");
+        else toast((r && r.error) || "Could not export.", "bad");
         return;
       }
       case "approve-min": {
