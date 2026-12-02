@@ -802,7 +802,7 @@ def _explain(exc: Exception) -> str:
         if exc.code == 429:
             return "Too many attempts, and the server is busy. Wait a minute and try again."
         if exc.code == 503:
-            return "The server is busy right now. Try again in a minute."
+            return "The server is busy right now (503). Try again in a minute."
         return f"The server answered with an error ({exc.code})."
     return "Could not reach job-finder.space. Check your connection."
 
