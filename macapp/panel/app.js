@@ -2181,10 +2181,10 @@
     const names = [...new Set((S.review.jobs || []).filter((j) => !j.approved).map((j) => j.platform).filter(Boolean))].sort();
     const choice = await dialog({
       title: "Bulk approve", confirm: "Approve",
-      body: '<p class="help">Approves every pending job that matches. You can undo it right after.</p>' +
+      body: '<div class="bulk-form"><p class="help">Approves every pending job that matches. You can undo it right after.</p>' +
         '<div class="field"><label class="label" for="bulk-platform">Platform</label><select class="select" id="bulk-platform"><option value="">All platforms</option>' + names.map((n) => '<option value="' + esc(n) + '">' + esc(n) + "</option>").join("") + "</select></div>" +
         '<label class="check-inline"><input type="checkbox" id="bulk-core"> Core matches only</label>' +
-        '<p class="help" id="bulk-count" aria-live="polite">' + plural(bulkCandidates("", false).length, "job") + " will be approved.</p>",
+        '<p class="bulk-count" id="bulk-count" aria-live="polite">' + plural(bulkCandidates("", false).length, "job") + " will be approved.</p></div>",
       collect: (w) => ({ platform: $("#bulk-platform", w).value, core: $("#bulk-core", w).checked }),
     });
     if (!choice) return;

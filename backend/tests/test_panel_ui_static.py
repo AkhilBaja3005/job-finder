@@ -126,3 +126,7 @@ def test_review_job_column_keeps_a_readable_width():
     # Pay and Visa used to squeeze the Job column to a few letters; it now has a minimum width and they wrap.
     assert "min-width: 180px" in CSS and "td.pay" in CSS and "td.visa" in CSS
     assert 'class="num pay"' in APP_JS and 'class="visa"' in APP_JS
+
+
+def test_bulk_approve_dialog_is_spaced():
+    assert 'class="bulk-form"' in APP_JS and ".bulk-form" in CSS and ".bulk-count" in CSS

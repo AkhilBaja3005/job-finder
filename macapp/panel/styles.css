@@ -501,3 +501,9 @@ td.pay { white-space: normal; min-width: 90px; max-width: 150px; }
 td.visa { max-width: 150px; } td.visa .badge { margin: 1px 4px 1px 0; white-space: normal; height: auto; min-height: 20px; }
 #rev-body thead th, #rev-body tbody td { padding-left: 8px; padding-right: 8px; }
 #rev-body thead th:first-child, #rev-body tbody td:first-child { padding-left: 16px; }
+
+/* Bulk approve dialog: air between the parts. */
+.bulk-form { display: flex; flex-direction: column; gap: 16px; }
+.bulk-form .help { margin: 0; }
+.bulk-form .check-inline { display: flex; align-items: center; gap: 10px; padding: 2px 0; cursor: pointer; }
+.bulk-count { margin: 0; padding: 10px 12px; border-radius: var(--r-md); background: var(--fill); color: var(--text-2); font-size: 12.5px; }
