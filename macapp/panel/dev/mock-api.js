@@ -187,9 +187,19 @@ Applied AI/ML engineer with 3+ years of experience building production GenAI and
       const waiting = window.__signin === "waiting";
       const out = q.has("signedout") && window.__signin !== "done";
       const session = out ? { signed_in: false, reason: q.has("offline") ? "offline" : q.has("expired") ? "expired" : "none", signing_in: waiting, error: "" } : { signed_in: true, reason: "", email: "me@example.com" };
-      return { ...state, running, session, boards: { ready: true, updated: "2026-11-28", indexing: false, done: 0, total: 0 }, update: { available: false, latest: "", url: "https://github.com/AkhilBaja3005/job-finder/releases" }, saved_answers_count: savedAnswers.length };
+      return { ...state, demo: sessionStorage.getItem("jf.mockdemo") === "1", running, session, boards: { ready: true, updated: "2026-11-28", indexing: false, done: 0, total: 0 }, update: { available: false, latest: "", url: "https://github.com/AkhilBaja3005/job-finder/releases" }, saved_answers_count: savedAnswers.length };
     },
     next_step: async () => computeNextStep(),
+    backup_plan: async () => ({ ok: true, workspace: "~/Library/Application Support/Job Finder", items: [
+      { label: "Candidate profile", path: "candidate_profile.json", count: 1 }, { label: "Saved answers", path: "saved_answers.json", count: 1 },
+      { label: "Tracker workbooks and searches", path: "applications_tracker", count: 9 }, { label: "Application packs", path: "applications", count: 112 },
+      { label: "Uploads and CV files", path: "uploads", count: 2 }, { label: "Scan browser sign-ins", path: "user_data", count: 340 }] }),
+    create_backup: async (signins) => ({ ok: true, path: "~/Downloads/job-finder-backup-mock.zip", includes_signins: !!signins }),
+    choose_backup: async () => ({ ok: true, name: "job-finder-backup-2026-12-02.zip", created: "2026-12-02T09:00:00", includes_signins: false, rejected: 0,
+      contents: [{ label: "Candidate profile", count: 1 }, { label: "Application packs", count: 112 }, { label: "App settings", count: 3 }] }),
+    restore_backup: async (confirmed) => confirmed ? { ok: true, restored: 118, skipped: 0, replaced_copy: "~/Library/Application Support/Job Finder/replaced_by_restore/2026-12-02-100000" } : { ok: false, needs_confirm: true },
+    start_demo: async () => { sessionStorage.setItem("jf.mockdemo", "1"); return { ok: true, demo: true }; },
+    exit_demo: async () => { sessionStorage.removeItem("jf.mockdemo"); return { ok: true, demo: false }; },
     open_scan_browser: async () => ({ ok: true }),
     preflight: async () => {
       await wait(120);

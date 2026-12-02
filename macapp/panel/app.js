@@ -218,6 +218,7 @@
     $("#conn").innerHTML = '<div class="row"><span class="dot ' + cloud[0] + '"></span>' + esc(cloud[1]) + "</div>" +
       '<div class="row"><span class="dot ' + (S.run.running ? "good pulse" : "") + '"></span>' + (S.run.running ? "Running" : "Idle") + "</div>" +
       (i ? '<div class="row" style="color:var(--text-3)">Version ' + esc(i.version) + "</div>" : "");
+    renderDemoBanner();
     const chip = $("#update-chip");
     chip.hidden = !(S.update && S.update.newer);
     if (S.update && S.update.newer) chip.textContent = "Version " + S.update.latest + " is available";
@@ -1366,6 +1367,11 @@
         row("Company watchlist", (i.watchlist && i.watchlist.length) ? "Alerts you when a scan finds a role at: " + esc(i.watchlist.join(", ")) + "." : "Name companies you most want to work for. A scan alerts you when one of them has a new role.", '<span id="c-watch">' + ((i.watchlist && i.watchlist.length) ? badge(i.watchlist.length + " watched", "accent") : badge("None")) + '<button class="btn" data-act="edit-watchlist">Edit…</button></span>') +
         row("Company boards index", (i.boards && i.boards.indexing) ? (i.boards.total ? "Indexing company boards: " + i.boards.done + " / " + i.boards.total + "…" : "Indexing company boards in the background…") : (i.boards && i.boards.ready) ? "Indexed local Greenhouse/Lever/Ashby boards (updated " + esc(i.boards.updated) + ")." : "Not built yet. Indexes ~8,500 company boards for fast direct-link searches.", ((i.boards && i.boards.indexing) ? badge("Indexing", "accent") : (i.boards && i.boards.ready) ? badge("Ready", "good") : badge("Not built")) + '<button class="btn" data-act="refresh-boards"' + ((i.boards && i.boards.indexing) ? " disabled" : "") + ">" + icon("refresh") + "Refresh</button>") +
       "</section>" +
+      '<div class="sect-title">Backup and sample data</div><section class="card">' +
+        row("Back up", "Saves one .zip in Downloads: your profile, saved answers, tracker and searches, document packs, uploaded CV files and app settings. API keys, the mailbox password and your sign-in token are left out.", '<button class="btn" data-act="backup">' + icon("download") + "Back up…</button>") +
+        row("Restore from backup", "Pick a backup .zip, see what is in it, then restore into your folder. Nothing is overwritten until you confirm, and what is replaced is kept in a copy.", '<button class="btn" data-act="restore-backup">Restore…</button>') +
+        row("Try with sample data", "Opens a clearly marked demo with made-up jobs, scores, packs and replies, so you can try Review, Documents and Applications. Your real folder is not touched.", i.demo ? badge("Demo is on", "accent") + '<button class="btn" data-act="exit-demo">Exit demo</button>' : '<button class="btn" data-act="start-demo">Try it</button>') +
+      "</section>" +
       '<div class="sect-title">About</div><section class="card">' +
         row("Job Finder " + esc(i.version), S.update && S.update.newer ? "Version " + esc(S.update.latest) + " is available." : S.update ? "You are up to date." : "Check for a newer version.", '<button class="btn" data-act="check-update">Check for updates</button>' + (S.update && S.update.newer ? '<button class="btn primary" data-url="' + esc(S.update.url) + '">Download</button>' : "")) +
         row("Guided tour", "A short walk through the staged workflow.", '<button class="btn" data-act="start-tour">Take the tour</button>') +
@@ -1375,6 +1381,54 @@
         row("Keyboard shortcuts", "Press ? anywhere for the list.", '<button class="btn" data-act="show-shortcuts">Show</button>') +
       "</section></div></div>";
   }
+  /* Backup, restore and the sample-data demo */
+  function renderDemoBanner() {
+    const b = $("#demo-banner"); if (!b) return;
+    const on = !!(S.info && S.info.demo);
+    b.hidden = !on;
+    b.className = on ? "demo-banner" : "";
+    b.innerHTML = on ? '<span><strong>Demo</strong> · sample data only. Nothing here is real and your own folder is untouched.</span><button type="button" class="btn" data-act="exit-demo">Exit demo</button>' : "";
+  }
+  async function doBackup() {
+    const pl = await call("backup_plan");
+    if (!pl || !pl.ok) { toast((pl && pl.error) || "Could not read your folder.", "bad"); return; }
+    const si = (pl.items || []).find((x) => x.path === "user_data");
+    const list = (pl.items || []).filter((x) => x.path !== "user_data").map((x) => "<li>" + esc(x.label) + ' <span class="help">' + plural(x.count, "file") + "</span></li>").join("");
+    const ok = await dialog({
+      title: "Back up your data", confirm: "Back up",
+      body: "<p>The zip will hold:</p><ul class=\"plain\">" + (list || "<li>Nothing yet</li>") + "</ul><p class=\"help\">API keys, the mailbox password and your sign-in token are never included.</p>" +
+        (si ? '<label class="check-inline"><input type="checkbox" id="bk-signins"> Also include job-site sign-ins (' + plural(si.count, "file") + ')</label><p class="help">Off by default. This holds logins to LinkedIn and other sites: anyone with the file could use them. Keep it private.</p>' : ""),
+      collect: (w) => ({ signins: !!($("#bk-signins", w) || {}).checked }),
+    });
+    if (!ok) return;
+    const r = await call("create_backup", ok.signins);
+    if (r && r.ok) toast("Backup saved to " + r.path); else toast((r && r.error) || "Backup failed.", "bad");
+  }
+  async function doRestore() {
+    const info = await call("choose_backup");
+    if (!info || info.cancelled) return;
+    if (!info.ok) { toast(info.error || "Could not read that file.", "bad"); return; }
+    const list = (info.contents || []).map((x) => "<li>" + esc(x.label) + ' <span class="help">' + esc(String(x.count)) + "</span></li>").join("");
+    const ok = await dialog({
+      title: "Restore from " + info.name, icon: "alert", danger: true, confirm: "Restore",
+      body: "<p>Made " + esc(info.created || "at an unknown time") + ". It holds:</p><ul class=\"plain\">" + list + "</ul>" +
+        (info.includes_signins ? "<p><strong>It includes job-site sign-ins.</strong></p>" : "") +
+        (info.rejected ? "<p class=\"help\">" + plural(info.rejected, "unsafe or unknown entry") + " will be skipped.</p>" : "") +
+        "<p>Files with the same name in your folder are replaced. A copy of what is replaced is kept first.</p>",
+    });
+    if (!ok) return;
+    const r = await call("restore_backup", true);
+    if (r && r.ok) { toast("Restored " + plural(r.restored, "file") + (r.replaced_copy ? ". Replaced files kept in " + r.replaced_copy : ".")); setTimeout(() => location.reload(), 900); } else toast((r && r.error) || "Restore failed.", "bad");
+  }
+  async function startDemo() {
+    const r = await call("start_demo");
+    if (r && r.ok) { try { sessionStorage.setItem("jf.view", "review"); } catch (_) {} location.reload(); } else toast((r && r.error) || "Could not start the demo.", "bad");
+  }
+  async function exitDemo() {
+    const r = await call("exit_demo");
+    if (r && r.ok) location.reload(); else toast((r && r.error) || "Could not exit the demo.", "bad");
+  }
+
   function keyEditor(id) {
     const name = (PROVIDERS.find((p) => p[0] === id) || [])[1];
     const ctl = $("#c-" + id); if (!ctl) return;
@@ -1891,6 +1945,10 @@
       case "toggle-dropped": { S.review.showDropped = !S.review.showDropped; renderReview(); return; }
       case "copy-log": { try { await navigator.clipboard.writeText(S.run.lines.join("\n")); toast("Log copied."); } catch (_) { toast("Could not copy the log.", "bad"); } return; }
       case "open-logs": return void call("open_path", "logs");
+      case "backup": return void doBackup();
+      case "restore-backup": return void doRestore();
+      case "start-demo": return void startDemo();
+      case "exit-demo": return void exitDemo();
       case "check-update": { const r = await call("check_update"); S.update = r && r.ok ? r : S.update; renderShell(); if (S.view === "settings") renderSettings(); if (r && r.ok && !r.newer) toast("You are on the latest version."); return; }
     }
   });
@@ -2100,7 +2158,8 @@
   }
 
   async function init() {
-    renderShell(); go("search");
+    let first = "search"; try { first = sessionStorage.getItem("jf.view") || "search"; sessionStorage.removeItem("jf.view"); } catch (_) {}
+    renderShell(); go(first);
     window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme); applyTheme(); initSidebar();
     const s = await refreshInfo(); if (!s || !s.workspace) return;
     restoreWindowPrefs(s);
@@ -2156,7 +2215,7 @@
   function onboardingHtml() {
     const o = S.info && S.info.onboarding;
     if (!o || o.dismissed || o.complete) return "";
-    return '<section class="card" aria-label="Getting started"><div class="card-head"><h2>Get started</h2><span class="sub num">' + o.done + " of " + o.total + ' done</span><div class="right"><button class="btn quiet" data-act="onb-dismiss">Hide</button></div></div><div class="checklist">' +
+    return '<section class="card" aria-label="Getting started"><div class="card-head"><h2>Get started</h2><span class="sub num">' + o.done + " of " + o.total + ' done</span><div class="right"><button class="btn" data-act="start-demo">Try with sample data</button><button class="btn quiet" data-act="onb-dismiss">Hide</button></div></div><div class="checklist">' +
       o.steps.map((st) => '<div class="check ' + (st.done ? "done" : "") + '"><span class="tick">' + icon("check") + '</span><div><div class="t">' + esc(st.label) + (st.done ? ' <span class="sr-only">(done)</span>' : "") + '</div><div class="d">' + esc(st.hint) + "</div></div>" +
         (st.done ? "" : '<button class="btn" data-goto="' + esc(st.goto) + '">Go</button>') + "</div>").join("") + "</div></section>";
   }

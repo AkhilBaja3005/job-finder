@@ -133,6 +133,11 @@ Implementation order, each step its own PR:
 - [x] Review table: Job column kept readable next to Pay and Visa (minimum width, Pay/Visa wrap).
 - [ ] Extension: test "I have this" against the live backend; the pasted-link scrape on the deployed site.
 
+## 6g. Backup and demo (Agent)
+- [x] **Backup and restore.** Settings, "Back up" writes one zip to Downloads (profile, saved answers, tracker and searches, packs, uploads, window prefs and a few settings; scan browser sign-ins only when ticked). `.env`, API keys, mailbox password and the account token are never put in it. "Restore from backup" shows the contents, needs a confirm, refuses zip-slip paths, and copies what it replaces to `replaced_by_restore/` (`macapp/backup.py`, `Api.create_backup`, `choose_backup`, `restore_backup`).
+- [x] **Sample-data demo.** "Try with sample data" (first-run checklist and Settings) switches to a temporary folder with fake jobs, scores, packs and replies; a "Demo" banner with "Exit demo" shows on every screen; the real folder is not touched (`macapp/demo.py`, `Api.start_demo`, `exit_demo`).
+- Not verified on a real Mac: the zip file picker and Downloads write (tested in Python only); UI checked in the dev page.
+
 ## 7. Rules that must not be broken
 - No invented facts on any CV or cover letter. A skill the resume lacks reaches a CV only through `Api.confirm_experience` (the owner's own sentence).
 - The in-app browser, Google sign-in gate, Chrome dock and the grounding tools stay working.
