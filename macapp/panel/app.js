@@ -1122,6 +1122,7 @@
     if (!quiet) { S.apps.loading = true; if (S.view === "apps") renderApps(); }
     const rows = await call("get_results");
     S.apps.rows = Array.isArray(rows) ? rows : []; S.apps.loading = false;
+    const dash = await call("get_dashboard"); S.apps.dash = dash && dash.ok ? dash : null;
     renderShell(); if (S.view === "apps") renderApps();
   }
   function filteredApps() {
@@ -1145,12 +1146,48 @@
     if (st.replied) bits.push(st.replied + " replied"); if (st.interview) bits.push(plural(st.interview, "interview")); if (st.offer) bits.push(plural(st.offer, "offer"));
     return bits.length ? " · " + bits.join(", ") : "";
   }
+  const shortWeek = (w) => { const d = new Date(w + "T00:00:00"); return d.toLocaleDateString(undefined, { day: "numeric", month: "short" }); };
+  function dashHtml() {
+    const x = S.apps.dash; if (!x) return "";
+    const t = x.funnel.totals, keys = [["found", "Found"], ["approved", "Approved"], ["applied", "Applied"], ["replied", "Replied"], ["interview", "Interview"]];
+    const max = Math.max(1, ...x.funnel.weeks.map((w) => Math.max(...keys.map(([k]) => w[k]))));
+    const bars = x.funnel.weeks.map((w) => '<div class="fn-wk" title="' + esc(keys.map(([k, l]) => l + " " + w[k]).join(", ")) + '"><div class="fn-bars">' +
+      keys.map(([k, l]) => '<i class="fn-' + k + '" style="height:' + Math.round(100 * w[k] / max) + '%"></i>').join("") + "</div><span>" + esc(shortWeek(w.week)) + "</span></div>").join("");
+    const rate = (list) => list.length ? "<ul class=\"plain\">" + list.slice(0, 5).map((p) => "<li><strong>" + esc(p.name) + "</strong>: " + p.replies + " of " + p.applied + " replied (" + p.rate + "%)</li>").join("") + "</ul>" : '<p class="help">No applications yet.</p>';
+    const pending = x.pending.length ? '<div class="card-pad"><h3>Replies found in your mailbox</h3><p class="help">Check these before they change a status. After ' + x.confirm_first + " confirmed moves, later ones are applied by themselves (" + x.confirmed_moves + " so far).</p>" +
+      x.pending.map((p) => '<div class="row-line"><span>' + esc(p.company) + " → <strong>" + esc(p.stage) + "</strong> <span class=\"help\">" + esc(p.subject) + "</span></span>" +
+        '<button class="btn" data-mv-url="' + esc(p.url) + '" data-mv-stage="' + esc(p.stage) + '" data-mv-ok="1">Confirm</button><button class="btn quiet" data-mv-url="' + esc(p.url) + '" data-mv-stage="' + esc(p.stage) + '" data-mv-ok="0">Ignore</button></div>').join("") + "</div>" : "";
+    const rem = x.reminders.length ? '<div class="card-pad"><h3>Follow up</h3>' + x.reminders.slice(0, 8).map((r) => '<div class="row-line"><span><strong>' + esc(r.company) + "</strong> " + esc(r.title) + ' <span class="help">applied ' + r.days + " days ago (day " + r.due + " reminder)</span></span>" +
+      '<button class="btn quiet" data-followup="' + esc(r.url) + '" data-followup-id="">Draft</button><button class="btn quiet" data-snooze="' + esc(r.url) + '">Snooze 3 days</button><button class="btn quiet" data-replied="' + esc(r.url) + '">Mark replied</button></div>').join("") + "</div>" : "";
+    return '<section class="card" aria-label="Funnel"><div class="card-pad"><h3>Last 8 weeks</h3><p class="help">' + keys.map(([k, l]) => l + " " + t[k]).join(" · ") + '</p><div class="fn">' + bars + '</div><div class="fn-key">' +
+      keys.map(([k, l]) => '<span><i class="fn-' + k + '"></i>' + l + "</span>").join("") + '</div></div><div class="card-pad"><h3>Which platform replies most</h3>' + rate(x.summary.by_platform) + "<h3>Which level replies most</h3>" + rate(x.summary.by_level) + "</div>" + pending + rem + "</section>";
+  }
+  const dupNote = (r) => (r && r.duplicates && r.duplicates.length ? " Already tracked on " + r.duplicates.map((x) => x.platform + " (" + x.company + ")").join(", ") + "." : "");
+  async function openTimeline(url) {
+    document.querySelectorAll(".scrim").forEach((n) => n.remove());
+    const r = await call("get_timeline", url);
+    if (!r || !r.ok) { toast((r && r.error) || "Could not load the timeline.", "bad"); return; }
+    const row = (S.apps.rows || []).find((x) => x.url === url) || {};
+    const steps = r.timeline.length ? '<ol class="tl">' + r.timeline.map((t) => "<li><strong>" + esc(t.label) + "</strong> <span class=\"help\">" + esc(t.date) + (t.note ? " · " + esc(t.note) : "") + "</span></li>").join("") + "</ol>" : '<p class="help">No dated steps recorded yet.</p>';
+    const contacts = r.contacts.length ? "<ul class=\"plain\">" + r.contacts.map((c) => "<li>" + (c.linkedin ? '<a href="' + esc(c.linkedin) + '" target="_blank" rel="noopener">' + esc(c.name) + "</a>" : esc(c.name)) + (c.last_contact ? ' <span class="help">last contact ' + esc(c.last_contact) + "</span>" : "") +
+      ' <button class="btn quiet" data-rm-contact="' + esc(JSON.stringify([url, c.name])) + '">Remove</button></li>').join("") + "</ul>" : '<p class="help">No contacts yet.</p>';
+    const ok = await dialog({
+      title: (row.company || "Application") + ": timeline", confirm: "Save contact",
+      body: steps + "<h3>Recruiter and contacts</h3>" + contacts +
+        '<div class="grid2"><input class="input" id="ct-name" placeholder="Name" aria-label="Contact name"><input class="input" id="ct-link" placeholder="LinkedIn profile link" aria-label="LinkedIn link"><input class="input" id="ct-last" placeholder="Last contact (YYYY-MM-DD)" aria-label="Last contact date"></div>',
+      collect: (w) => ({ name: $("#ct-name", w).value, link: $("#ct-link", w).value, last: $("#ct-last", w).value }),
+    });
+    if (ok && ok.name) {
+      const res = await call("save_contact", url, ok.name, ok.link, ok.last);
+      if (res && res.ok) { toast("Contact saved."); openTimeline(url); } else toast((res && res.error) || "Could not save.", "bad");
+    }
+  }
   function renderApps() {
     const a = S.apps;
-    const sync = '<button class="btn" data-act="sync">' + icon("refresh") + (a.syncing ? "Syncing…" : "Sync now") + "</button>";
+    const sync = '<button class="btn" data-act="export-apps">' + icon("download") + "Export CSV</button> " + '<button class="btn" data-act="sync">' + icon("refresh") + (a.syncing ? "Syncing…" : "Sync now") + "</button>";
     $("#view").innerHTML = head("Applications", a.rows ? plural(a.rows.length, "job") + " recorded" + stageSummary() + " · saved to your account" : "Loading…", sync) +
       nextBannerHtml() +
-      '<div class="scroll"><div class="stack wide"><section class="card"><div class="toolbar"><div class="search">' + icon("search") + '<input class="input" id="a-q" type="search" placeholder="Search company or role" value="' + esc(a.query) + '" aria-label="Search applications"></div>' +
+      '<div class="scroll"><div class="stack wide">' + dashHtml() + '<section class="card"><div class="toolbar"><div class="search">' + icon("search") + '<input class="input" id="a-q" type="search" placeholder="Search company or role" value="' + esc(a.query) + '" aria-label="Search applications"></div>' +
       '<div class="seg" role="group" aria-label="Filter">' + FILTERS.map(([v, l]) => '<button type="button" data-filter="' + v + '" aria-pressed="' + (a.filter === v) + '">' + l + "</button>").join("") + '</div></div><div id="a-body"></div></section></div></div>';
     renderAppsBody();
   }
@@ -1172,6 +1209,7 @@
           '<td class="acts">' + (r.grounding ? '<button class="btn quiet" data-audit-idx="' + idx + '">Audit</button>' : "") +
           (r.pack ? '<button class="btn quiet" data-pack-dir="' + esc(r.pack) + '">Pack</button>' : "") +
           (r.url ? '<button class="btn quiet" data-url="' + esc(r.url) + '" aria-label="Open ' + esc(r.title) + '">Open</button>' : "") +
+          (r.url ? '<button class="btn quiet" data-timeline="' + esc(r.url) + '">Timeline</button>' : "") +
           '<button class="btn quiet" data-followup="' + esc(r.url || "") + '" data-followup-id="' + esc(r.id || "") + '">Follow-up</button>' +
           (r.url && k === "review" ? '<button class="btn quiet" data-detail="' + esc(r.url) + '">Why</button><button class="btn quiet" data-review="' + esc(r.url) + '">Review</button>' : "") +
           (r.url ? '<select class="select stage" data-stage="' + esc(r.url) + '" aria-label="Update status of ' + esc(r.title) + '"><option value="">Update…</option>' + STAGES.map(([v, l]) => '<option value="' + v + '">' + l + "</option>").join("") + "</select>" : "") + "</td></tr>";
@@ -1407,7 +1445,7 @@
     }
     if (d.approveOne) {
       const r = await call("approve_jobs", { ids: [d.approveOne] });
-      if (r && r.ok) { toast("Approved."); await loadReview(); await refreshNextStep(); }
+      if (r && r.ok) { toast("Approved." + dupNote(r)); await loadReview(); await refreshNextStep(); }
       return;
     }
     if (d.revokeOne) {
@@ -1439,6 +1477,15 @@
       return;
     }
     if (d.applyMode) { S.apply.mode = d.applyMode; renderApply(); return; }
+    if (d.mvUrl) {
+      const r = await call("confirm_reply_move", d.mvUrl, d.mvStage, d.mvOk === "1");
+      toast(r && r.ok ? (d.mvOk === "1" ? "Status updated." : "Ignored.") : (r && r.error) || "Could not update.", r && r.ok ? "" : "bad");
+      await loadApps(true); await refreshInfo(); return;
+    }
+    if (d.snooze) { const r = await call("snooze_followup", d.snooze, 3); toast(r && r.ok ? "Snoozed for 3 days." : "Could not snooze.", r && r.ok ? "" : "bad"); await loadApps(true); return; }
+    if (d.replied) { const r = await call("mark_replied", d.replied); toast(r && r.ok ? "Marked as replied." : "Could not update.", r && r.ok ? "" : "bad"); await loadApps(true); return; }
+    if (d.timeline) { await openTimeline(d.timeline); return; }
+    if (d.rmContact) { const [u, n] = JSON.parse(d.rmContact); await call("delete_contact", u, n); await openTimeline(u); return; }
     if ("followup" in d) {
       toast("Drafting follow-up…");
       const r = await call("draft_followup", d.followup || "", d.followupId || "");
@@ -1494,7 +1541,7 @@
         const ids = [...S.review.selected];
         if (!ids.length) return;
         const r = await call("approve_jobs", { ids });
-        if (r && r.ok) { toast("Approved " + plural(r.approved, "job") + "."); S.review.selected.clear(); await loadReview(); await refreshNextStep(); }
+        if (r && r.ok) { toast("Approved " + plural(r.approved, "job") + "." + dupNote(r)); S.review.selected.clear(); await loadReview(); await refreshNextStep(); }
         return;
       }
       case "revoke-selected": {
@@ -1512,7 +1559,7 @@
       }
       case "approve-min": {
         const r = await call("approve_jobs", { min_ats: S.review.minAts });
-        if (r && r.ok) { toast("Approved " + plural(r.approved, "job") + " at or above " + S.review.minAts + "%."); await loadReview(); await refreshNextStep(); }
+        if (r && r.ok) { toast("Approved " + plural(r.approved, "job") + " at or above " + S.review.minAts + "%." + dupNote(r)); await loadReview(); await refreshNextStep(); }
         return;
       }
       case "prepare-packs": {
@@ -1746,6 +1793,7 @@
       case "edit-about": return void openAboutYou();
       case "start-tour": return void startTour();
       case "install-browser": await call("ensure_browser"); await refreshInfo(); renderSettings(); watchBrowser(); return;
+      case "export-apps": { const r = await call("export_applications"); toast(r && r.ok ? "Saved " + plural(r.count, "application") + " to Downloads." : (r && r.error) || "Could not export.", r && r.ok ? "" : "bad"); return; }
       case "sync": { if (S.apps.syncing) return; S.apps.syncing = true; renderView(); const r = await call("sync_cloud_now"); S.apps.syncing = false;
         if (r && r.ok) toast(r.pushed ? "Added " + plural(r.pushed, "application") + " to your account." : "Your account is up to date."); else toast((r && r.error) || "Sync failed.", "bad"); await loadApps(true); await refreshInfo(); renderView(); return; }
       case "more": S.apps.limit += 200; renderAppsBody(); return;
