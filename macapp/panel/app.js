@@ -996,7 +996,7 @@
         const varHtml = '<div class="cl-variants" style="margin-top:14px"><div style="display:flex;gap:8px;align-items:center"><strong>Other tones</strong>' +
           '<button class="btn" data-act="letter-variants" data-id="' + esc(sel.id) + '"' + (xtra(sel.id).busy ? " disabled" : "") + ">" + (xtra(sel.id).busy ? "Writing, about a minute…" : vs.length ? "Write again" : "Write 3 tones") + "</button></div>" +
           vs.map((v) => '<div class="diff-card"><div style="display:flex;justify-content:space-between;align-items:center"><strong>' + esc(v.label) + '</strong>' +
-            '<button class="btn" data-act="letter-pick" data-id="' + esc(sel.id) + '" data-key="' + esc(v.key) + '">Use this one</button></div>' +
+            '<button class="btn" data-act="letter-pick" data-id="' + esc(sel.id) + '" data-variant="' + esc(v.key) + '">Use this one</button></div>' +
             (v.warnings && v.warnings.length ? '<div class="help">Check: ' + esc(v.warnings.join(" ")) + "</div>" : "") + '<div class="doc-pre">' + esc(v.text) + "</div></div>").join("") + "</div>";
         content = (doc.cover_letter
           ? '<div class="doc-pre">' + esc(doc.cover_letter) + "</div>"
@@ -1799,7 +1799,7 @@
         return;
       }
       case "letter-pick": {
-        const r = await call("choose_letter_variant", d.id, d.key);
+        const r = await call("choose_letter_variant", d.id, d.variant);
         if (r && r.ok) { toast("Cover letter replaced."); await loadPackDocs(d.id); }
         return;
       }

@@ -148,3 +148,11 @@ def test_grounding_audit_handles_questions_that_are_plain_strings():
 
 def test_preflight_chrome_row_has_sign_in_buttons():
     assert 'data-act="open-scan-browser"' in APP_JS and 'call("open_scan_browser"' in APP_JS
+
+
+def test_use_this_one_button_does_not_use_the_data_key_attribute():
+    # The click handler sends any element with data-key to the API-key editor first, which swallowed "Use this one".
+    assert 'data-act="letter-pick"' in APP_JS
+    seg = APP_JS.split('data-act="letter-pick"', 1)[1][:200]
+    assert "data-variant" in seg and "data-key" not in seg
+    assert "d.variant" in APP_JS.split('case "letter-pick"', 1)[1][:200]
