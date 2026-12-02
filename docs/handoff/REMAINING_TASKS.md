@@ -145,3 +145,7 @@ Implementation order, each step its own PR:
 - No invented facts on any CV or cover letter. A skill the resume lacks reaches a CV only through `Api.confirm_experience` (the owner's own sentence).
 - The in-app browser, Google sign-in gate, Chrome dock and the grounding tools stay working.
 - Releases go through Actions ("Prepare release", "Release"), not from a terminal.
+
+## 6g. Job profiles
+- [x] **Multiple job profiles** (AI roles, data roles ...): own role names, headline, master CV file and saved searches; sidebar switcher and Settings editor; Default = today's behaviour with no file written. Design: `docs/handoff/JOB_PROFILES_DESIGN.md`; tests: `backend/tests/test_job_profiles.py`.
+- [ ] Delete / rename-in-place for profiles; per-profile cover-letter defaults. Not built (switching must never delete anything).
