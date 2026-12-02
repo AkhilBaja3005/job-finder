@@ -1102,7 +1102,7 @@
             (g.stopped && g.stopped.length ? "<span>Stopped: " + esc(g.stopped.join(", ")) + "</span>" : "") +
             (g.ungrounded && g.ungrounded.length ? '<span style="color:var(--bad)">Ungrounded: ' + esc(g.ungrounded.join(", ")) + "</span>" : "") +
           "</div>" +
-          (qs.length ? '<ul class="audit-qs">' + qs.map((q) => "<li><b>" + esc(q.question) + ":</b> " + esc(q.answer) + "</li>").join("") + "</ul>" : "") +
+          (qs.length ? '<ul class="audit-qs">' + qs.map((q) => { const text = typeof q === "string" ? q : (q && q.question) || ""; return text ? "<li>" + esc(text) + (q && q.answer ? " <b>→</b> " + esc(q.answer) : "") + "</li>" : ""; }).join("") + "</ul>" : "") +
           "</div>";
       }).join("") + "</div></section>";
   }
@@ -1593,7 +1593,7 @@
             (g.no_data && g.no_data.length ? "<li>No data: <span>" + esc(g.no_data.join(", ")) + "</span></li>" : "") +
             (g.stopped && g.stopped.length ? "<li>Stopped: <span>" + esc(g.stopped.join(", ")) + "</span></li>" : "") +
             (g.ungrounded && g.ungrounded.length ? "<li>Ungrounded: <span>" + esc(g.ungrounded.join(", ")) + "</span></li>" : "") +
-            qs.map((q) => "<li>" + esc(q.question) + ": <span>" + esc(q.answer) + "</span></li>").join("") +
+            qs.map((q) => { const text = typeof q === "string" ? q : (q && q.question) || ""; return text ? "<li>" + esc(text) + (q && q.answer ? ": <span>" + esc(q.answer) + "</span>" : "") + "</li>" : ""; }).join("") +
             "</ul>",
         });
       }

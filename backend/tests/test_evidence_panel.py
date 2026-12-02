@@ -131,3 +131,15 @@ def test_popup_still_scans_a_tab_whose_url_is_hidden():
     body = src[start:start + 900]
     assert "tabs[0].url" not in body and "tabs[0].id" in body
     assert "tabUrl && isRestrictedUrl(tabUrl)" in src
+
+
+def test_popup_has_no_sync_key_box_and_signout_button_is_readable():
+    from pathlib import Path
+    ext = Path(__file__).resolve().parents[2] / "extension"
+    html = (ext / "popup.html").read_text(encoding="utf-8")
+    css = (ext / "popup.css").read_text(encoding="utf-8")
+    js = (ext / "popup.js").read_text(encoding="utf-8")
+    assert 'id="user-token"' not in html and "Extension Sync Key" not in html and "sync key below" not in html
+    assert "storedUserToken" in js            # the credential still reaches the API without the box
+    plain_btn = css.split(".btn {", 1)[1].split("}", 1)[0]
+    assert "background:" in plain_btn         # a plain .btn (Sign out, Google) is no longer white text on a light default

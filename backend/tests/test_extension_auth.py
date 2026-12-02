@@ -184,7 +184,7 @@ def test_popup_html_has_the_sign_in_controls_and_loads_the_script_first():
     for el in ("signin-email", "btn-signin-send", "signin-code", "btn-signin-verify", "btn-signin-google", "btn-signout", "signin-as", "signin-msg"):
         assert f'id="{el}"' in html
     assert html.index("ext_auth.js") < html.index("popup.js")
-    assert 'id="user-token"' in html                                       # the sync key box stays
+    assert 'id="user-token"' not in html                                   # the sync key box was removed on purpose
 
 
 def test_popup_uses_one_credential_and_never_uppercases_a_session_token():
@@ -210,7 +210,7 @@ def test_no_new_permissions_and_version_bumped():
     m = json.loads((EXT / "manifest.json").read_text(encoding="utf-8"))
     assert m["permissions"] == ["activeTab", "storage", "unlimitedStorage", "alarms", "scripting", "sidePanel"]
     assert "identity" not in m["permissions"] and "<all_urls>" not in json.dumps(m["host_permissions"])
-    assert m["version"] == "3.8.0"
+    assert m["version"] == "3.8.1"
 
 
 def test_extension_never_logs_the_token():
