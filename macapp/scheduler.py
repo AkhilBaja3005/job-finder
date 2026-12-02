@@ -28,8 +28,16 @@ def is_real(args: List[str]) -> bool:
     return any(flag in str(a).split() for a in args for flag in SUBMIT_FLAGS)
 
 
-def _sh_line(program: List[str], then: Optional[List[str]]) -> str:
-    return "; ".join(shlex.join([str(p) for p in cmd]) for cmd in (program, then) if cmd)  # `;` so a failed scan still lets apply run
+def commands(program: List[str], then: Any) -> List[List[str]]:
+    """The commands of one daily run, in order. `then` is one command (a list of strings) or several (a list of lists)."""
+    out = [list(program)] if program else []
+    if then:
+        out += [list(c) for c in then] if isinstance(then[0], (list, tuple)) else [list(then)]
+    return out
+
+
+def _sh_line(program: List[str], then: Any) -> str:
+    return "; ".join(shlex.join([str(p) for p in cmd]) for cmd in commands(program, then))  # `;` so a failed scan still lets apply run
 
 
 def build_plist(hour: int, minute: int, program: List[str], workspace: Path, log_file: Path, env_extra: Optional[Dict[str, str]] = None, then: Optional[List[str]] = None) -> bytes:
@@ -65,7 +73,7 @@ def build_cmd_script(program: List[str], workspace: Path, log_file: Path, env: D
     """A .cmd file that sets the environment, moves to the folder and runs the command (then the second one, if any), appending output to the log."""
     lines = ["@echo off"] + [f'set "{k}={v}"' for k, v in env.items()]
     lines.append(f'cd /d "{workspace}"')
-    for cmd in (program, then):
+    for cmd in commands(program, then):
         if cmd:
             lines.append(" ".join(f'"{p}"' if " " in p else p for p in cmd) + f' >> "{log_file}" 2>&1')
     return "\r\n".join(lines) + "\r\n"
@@ -85,7 +93,7 @@ def install_windows(hour: int, minute: int, program: List[str], workspace: Path,
     result = _schtasks("/Create", "/TN", TASK_NAME, "/TR", f'"{script}"', "/SC", "DAILY", "/ST", f"{int(hour):02d}:{int(minute):02d}", "/F")
     if result.returncode != 0:
         return {"ok": False, "error": (result.stderr or result.stdout or "Task Scheduler could not create the task.").strip()[:200]}
-    meta.write_text(json.dumps({"hour": int(hour), "minute": int(minute), "real": is_real(list(program) + list(then or []))}), encoding="utf-8")
+    meta.write_text(json.dumps({"hour": int(hour), "minute": int(minute), "real": is_real([a for c in commands(program, then) for a in c])}), encoding="utf-8")
     return {"ok": True}
 
 

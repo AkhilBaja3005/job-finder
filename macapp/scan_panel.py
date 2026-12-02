@@ -2974,6 +2974,8 @@ class Api:
         options = {"primary_ai": prefs.get("primary_ai"), "headless": True}
         program = list(self._launcher) + build_scan_args(options)
         then = list(self._launcher) + build_apply_args({**options, "mode": "submit" if real else "preview"})
+        if mailbox_status(ws)["configured"]:       # the same daily run also reads the mailbox for replies
+            then = [then, [a for a in self._launcher if a != "--cli"] + ["--check-replies"]]
         env = build_run_env(options, ws, base={})
         env["PLAYWRIGHT_BROWSERS_PATH"] = str(browsers_dir())
         env["HOME"] = str(Path.home())

@@ -30,7 +30,7 @@ def test_plain_text_is_taken_from_the_first_text_part_and_bounded():
     assert "fallback" in replies.plain_text(multi)
     html_only = EmailMessage()
     html_only.set_content("<p>only html</p>", subtype="html")
-    assert replies.plain_text(html_only) == ""
+    assert replies.plain_text(html_only) == "only html"       # an HTML-only mail is read as text (it used to come back empty)
     long = EmailMessage()
     long.set_content("x" * 9000)
     assert len(replies.plain_text(long, limit=100)) == 100
