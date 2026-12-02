@@ -1485,3 +1485,34 @@ def test_count_closing_soon():
         {"Closing Date": ""}, {"Closing Date": "not a date"},
     ]
     assert scan_panel.count_closing_soon(rows, 3, date(2026, 12, 2)) == 2
+
+
+def _fake_cookie_db(path, rows):
+    import sqlite3
+    path.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(path)
+    con.execute("CREATE TABLE cookies (host_key TEXT, name TEXT, value BLOB)")
+    con.executemany("INSERT INTO cookies VALUES (?, ?, x'00')", rows)
+    con.commit(); con.close()
+
+
+def test_chrome_logins_reads_sign_in_cookies_not_file_size(tmp_path, monkeypatch):
+    import scan_panel
+    prof = tmp_path / "user_data" / "browser_use_chrome_session"
+    monkeypatch.setattr(scan_panel, "_scan_profile_dirs", lambda ws: [tmp_path / "nowhere", prof])
+    # nothing yet
+    assert scan_panel.chrome_logins(tmp_path)["signed_in"] is False
+    # tracking cookies only: not a sign-in
+    _fake_cookie_db(prof / "Default" / "Cookies", [(".linkedin.com", "bcookie"), (".example.com", "x")])
+    assert scan_panel.chrome_logins(tmp_path)["signed_in"] is False
+    # a second profile folder (Chrome copies create Profile N) holds the LinkedIn sign-in
+    _fake_cookie_db(prof / "Profile 1" / "Network" / "Cookies", [(".www.linkedin.com", "li_at"), (".google.com", "SID")])
+    got = scan_panel.chrome_logins(tmp_path)
+    assert got["signed_in"] is True and got["sites"] == ["LinkedIn", "Google"] and "LinkedIn" in got["detail"]
+
+
+def test_scan_profile_dirs_start_with_the_backend_the_app_runs():
+    import scan_panel, services
+    from pathlib import Path
+    first = scan_panel._scan_profile_dirs(Path("/tmp"))[0]
+    assert first == Path(list(services.__path__)[0]).resolve().parent / "user_data" / "browser_use_chrome_session"
