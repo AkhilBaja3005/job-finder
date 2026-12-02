@@ -736,8 +736,8 @@
           "<td>" + (j.match ? badge(j.match, matchKind) : "—") + "</td>" +
           '<td><span class="score num"><span class="bar"><i style="width:' + Math.min(100, fit) + '%"></i></span>' + fit + "%" + (j.scored_by ? '<span class="src' + (j.scored_by === "AI" ? " ai" : "") + '">' + esc(j.scored_by) + "</span>" : "") + "</span>" +
             (j.scored_reason ? '<div class="why-kw" title="' + esc(j.scored_reason) + '">' + esc(j.scored_by || "Keyword") + ": " + esc(j.scored_reason) + "</div>" : "") + "</td>" +
-          '<td class="num">' + (j.salary ? esc(j.salary) : "—") + "</td>" +
-          "<td>" + (j.sponsorship ? badge(j.sponsorship, j.sponsorship === "No sponsorship" ? "warn" : "good") : "") + (j.uk_sponsor === "Yes" ? badge("UK licensed", "good") : "") + (j.sponsorship || j.uk_sponsor === "Yes" ? "" : "—") + "</td>" +
+          '<td class="num pay">' + (j.salary ? esc(j.salary) : "—") + "</td>" +
+          '<td class="visa">' + (j.sponsorship ? badge(j.sponsorship, j.sponsorship === "No sponsorship" ? "warn" : "good") : "") + (j.uk_sponsor === "Yes" ? badge("UK licensed", "good") : "") + (j.sponsorship || j.uk_sponsor === "Yes" ? "" : "—") + "</td>" +
           '<td class="num">' + (j.closing ? esc(j.closing) + (daysToClose(j) !== null && daysToClose(j) >= 0 && daysToClose(j) <= 3 ? " " + badge(daysToClose(j) === 0 ? "Today" : daysToClose(j) + "d left", "warn") : "") : "—") + "</td>" +
           "<td>" + badge(j.approved ? "Approved" : "Pending", j.approved ? "good" : "") + "</td>" +
           '<td class="acts">' +

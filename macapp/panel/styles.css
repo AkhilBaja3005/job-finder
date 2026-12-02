@@ -195,7 +195,7 @@ thead th:first-child, tbody td:first-child { padding-left: 20px; }
 thead th .arrow { opacity: .6; margin-left: 3px; }
 tbody td { padding: 9px 12px; border-bottom: .5px solid var(--line); vertical-align: middle; }
 tbody tr:hover { background: var(--fill); }
-.job { max-width: 0; width: 60%; } .job .co { font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.job { max-width: 0; width: 60%; min-width: 180px; } .job .co { font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .job .ro { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; } .job .src { color: var(--text-3); }
 .score { display: inline-flex; align-items: center; gap: 8px; min-width: 84px; white-space: nowrap; }
 .score .src { font-size: 11px; line-height: 1; padding: 2px 6px; border-radius: 999px; background: var(--fill); color: var(--text-3); }
@@ -495,3 +495,9 @@ tbody tr.cursor { box-shadow: inset 3px 0 0 var(--accent); }
 .sc-table td { padding: 4px 0; color: var(--text-2); }
 .sc-table kbd { font: 12px var(--mono); padding: 1px 6px; border-radius: 4px; background: var(--fill); border: .5px solid var(--line-strong); }
 #view:focus { outline: none; }
+
+/* Pay and Visa wrap instead of squeezing the Job column. */
+td.pay { white-space: normal; min-width: 90px; max-width: 150px; }
+td.visa { max-width: 150px; } td.visa .badge { margin: 1px 4px 1px 0; white-space: normal; height: auto; min-height: 20px; }
+#rev-body thead th, #rev-body tbody td { padding-left: 8px; padding-right: 8px; }
+#rev-body thead th:first-child, #rev-body tbody td:first-child { padding-left: 16px; }

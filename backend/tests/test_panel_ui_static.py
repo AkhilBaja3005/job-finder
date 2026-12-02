@@ -120,3 +120,9 @@ def test_text_contrast_tokens_meet_wcag_aa():
     light = dict(re.findall(r"--(text-3|accent|fill|bg|sidebar): (#[0-9a-f]{6})", CSS.split(":root[data-theme=\"dark\"]")[0].split("@media (prefers-color-scheme: dark)")[0]))
     assert ratio(light["text-3"], light["fill"]) >= 4.5 and ratio(light["text-3"], light["bg"]) >= 4.5
     assert ratio("#ffffff", light["accent"]) >= 4.5
+
+
+def test_review_job_column_keeps_a_readable_width():
+    # Pay and Visa used to squeeze the Job column to a few letters; it now has a minimum width and they wrap.
+    assert "min-width: 180px" in CSS and "td.pay" in CSS and "td.visa" in CSS
+    assert 'class="num pay"' in APP_JS and 'class="visa"' in APP_JS
