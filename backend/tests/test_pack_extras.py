@@ -193,3 +193,21 @@ def test_api_prep_slots_and_calendar(api, tmp_path):
     assert "Interview: Dev @ C" in Path(r["path"]).read_text()
     a.set_interview_slot("5", "")
     assert a.export_calendar({})["ok"] is False
+
+
+def test_letter_tones_run_together_and_a_slow_one_is_left_out():
+    import time
+    from services import pack_extras
+
+    def gen(title, company, jd, profile, tone=""):
+        if "brief" in tone:
+            time.sleep(3)                      # stuck model call
+        else:
+            time.sleep(0.4)
+        return {"cover_letter": f"Letter in tone: {tone}", "status": "success", "warnings": []}
+
+    started = time.time()
+    out = pack_extras.generate_letter_variants("Eng", "Beta", JD, PROFILE, generate=gen, timeout=1.5)
+    took = time.time() - started
+    assert [v["key"] for v in out] == ["direct", "warm"]       # the stuck "brief" tone is dropped
+    assert took < 2.5, took                                    # one after another it would be 0.4 + 0.4 + 3 seconds

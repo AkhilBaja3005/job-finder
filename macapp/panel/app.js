@@ -993,7 +993,7 @@
       } else if (d.tab === "cover") {
         const vs = xtra(sel.id).variants || [];
         const varHtml = '<div class="cl-variants" style="margin-top:14px"><div style="display:flex;gap:8px;align-items:center"><strong>Other tones</strong>' +
-          '<button class="btn" data-act="letter-variants" data-id="' + esc(sel.id) + '"' + (xtra(sel.id).busy ? " disabled" : "") + ">" + (xtra(sel.id).busy ? "Writing…" : vs.length ? "Write again" : "Write 3 tones") + "</button></div>" +
+          '<button class="btn" data-act="letter-variants" data-id="' + esc(sel.id) + '"' + (xtra(sel.id).busy ? " disabled" : "") + ">" + (xtra(sel.id).busy ? "Writing, about a minute…" : vs.length ? "Write again" : "Write 3 tones") + "</button></div>" +
           vs.map((v) => '<div class="diff-card"><div style="display:flex;justify-content:space-between;align-items:center"><strong>' + esc(v.label) + '</strong>' +
             '<button class="btn" data-act="letter-pick" data-id="' + esc(sel.id) + '" data-key="' + esc(v.key) + '">Use this one</button></div>' +
             (v.warnings && v.warnings.length ? '<div class="help">Check: ' + esc(v.warnings.join(" ")) + "</div>" : "") + '<div class="doc-pre">' + esc(v.text) + "</div></div>").join("") + "</div>";
@@ -1792,7 +1792,8 @@
         xtra(d.id).busy = true; renderDocuments();
         const r = await call("generate_letter_variants", d.id);
         xtra(d.id).busy = false;
-        if (r && r.ok) xtra(d.id).variants = r.variants || [];
+        if (r && r.ok) { xtra(d.id).variants = r.variants || []; if (!(r.variants || []).length) toast("No tones came back. Try again in a minute.", "bad"); }
+        else toast((r && r.error) || "Could not write the other tones.", "bad");
         renderDocuments();
         return;
       }
