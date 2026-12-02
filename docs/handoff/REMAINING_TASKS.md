@@ -59,11 +59,11 @@ Scoring and keys
 - [x] Pre-scan check panel: Chrome logins present, Gemini key live, LinkedIn cool-down status, tab limit, disk space.
 - [x] Show the LinkedIn 429 cool-down countdown in the Run page.
 Apply and follow-up
-- [ ] Follow-up reminders at day 7 and day 14 after Apply, using reply detection; "snooze" and "mark replied".
+- [x] Follow-up reminders at day 7 and day 14 after Apply, using reply detection; "snooze" and "mark replied".
 - [x] Interview prep from the pack: likely questions per job from `jd_analyzer` and the Evidence panel; answers use only confirmed facts.
-- [ ] Per-application timeline (found, approved, pack built, applied, reply, interview, outcome).
-- [ ] Outcome tracking (rejected, interview, offer) and a simple "which platform / role level replies most" summary.
-- [ ] Duplicate-application guard across platforms (same company + title on LinkedIn and Greenhouse).
+- [x] Per-application timeline (found, approved, pack built, applied, reply, interview, outcome).
+- [x] Outcome tracking (rejected, interview, offer) and a simple "which platform / role level replies most" summary.
+- [x] Duplicate-application guard across platforms (same company + title on LinkedIn and Greenhouse).
 Sources and links
 - [x] Real scrape test of pasted job links on LinkedIn, Greenhouse, Lever, Workday; show a clear error per failure reason. (done: see `LINK_SCRAPE_CHECK.md`; Workday rate-limits, re-test from another network)
 - [x] Paste several links at once with per-link status; "retry failed". (done)
@@ -83,14 +83,14 @@ Quality and ops
 ## 6c. More ideas (added Dec 2026; Agent unless marked Owner)
 - [x] Salary and visa/sponsorship: parse pay and sponsorship from the JD, show columns, filter and flag. (`job_terms.py`; Pay and Visa columns and filter in Review)
 - [x] Company watchlist: target companies; alert the day a matching role appears. (Settings; notification after a scan, star in Review)
-- [ ] Weekly funnel dashboard (found, approved, applied, replied, interview); builds on outcome tracking in 6b.
-- [ ] Email-linked status: reply detection moves a row to Interview or Rejected automatically (owner confirms first N).
+- [x] Weekly funnel dashboard (found, approved, applied, replied, interview); builds on outcome tracking in 6b.
+- [x] Email-linked status: reply detection moves a row to Interview or Rejected automatically (owner confirms first N).
 - [x] Calendar export (.ics) for closing dates and interview slots; optional Google / Apple Calendar.
 - [x] Cover-letter variants: 2-3 tones per job; confirmed facts only.
-- [ ] Recruiter and contact tracker per application (name, LinkedIn link, last contact).
-- [ ] Pack comparison: tailored CV vs master with changes highlighted before approval.
+- [x] Recruiter and contact tracker per application (name, LinkedIn link, last contact).
+- [x] Pack comparison: tailored CV vs master with changes highlighted before approval.
 - [x] Review keyboard shortcuts J/K/A/O, with a help overlay on `?` (and Settings > Keyboard shortcuts).
-- [x] Export Review to CSV in Downloads (Applications export not done).
+- [x] Export Review and Applications to CSV in Downloads (`Api.export_jobs`, `Api.export_applications`).
 - [x] Persist theme and zoom per window (kept in `app.json` under `windows.main`, restored at start; the localStorage copy remains a fallback).
 - [x] Update notice with "what's new" from CHANGELOG (shown once after an update; `CHANGELOG.md` is bundled by `job_finder.spec`).
 - [x] Onboarding checklist: sign in, add CV, add Gemini key, test scan (Search page; hide button; test scan = a scan log exists).
@@ -124,6 +124,13 @@ Implementation order, each step its own PR:
 - [x] Pre-scan check (`Api.preflight`): Gemini key, LinkedIn cool-down, Chrome sign-ins, tab limit, free disk. Shown on Search before Run; blocks nothing.
 - [x] LinkedIn 429 cool-down countdown on the Run page (read from the shared cool-down in `job_searcher`).
 - [x] Why a job was dropped (wrong level, off topic, duplicate, closed): saved per search as `dropped_jobs.json`, counts in the Funnel line, "Show dropped" list in Review (`Api.list_dropped`).
+
+## 6f. Still open after the Dec 2026 backlog (code is merged; these need the owner or a real device)
+- [ ] Owner: host and budget (upgraded Space vs the Oracle VM), a Cloudflare account to apply the CDN and bot rules in `docs/`, a staging Space for the `backend/stress_test.py` run.
+- [ ] Owner: replace the dead Gemini key; rotate secrets; set the Web Store privacy-policy field to `https://www.job-finder.space/privacy.html`, save the draft and re-run "Publish Chrome Extension" (extension 3.7.1).
+- [ ] Real Mac, Windows and Chrome pass over everything merged in PRs 196-202 (the panel was only checked in the dev page, the extension only in jsdom and on one Ashby page by reading it).
+- [ ] Review table: with the Pay and Visa columns the Job column gets narrow at about 1400 px width; give it a minimum width.
+- [ ] Extension: test "I have this" against the live backend; the pasted-link scrape on the deployed site.
 
 ## 7. Rules that must not be broken
 - No invented facts on any CV or cover letter. A skill the resume lacks reaches a CV only through `Api.confirm_experience` (the owner's own sentence).
