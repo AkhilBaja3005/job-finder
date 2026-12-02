@@ -993,11 +993,12 @@
               (q.basis === "gap" ? "No evidence: " : q.basis === "confirmed" ? "You confirmed: " : "From your CV: ") + esc(q.note) + "</div></div>").join("") + "</div>");
       } else if (d.tab === "cover") {
         const vs = xtra(sel.id).variants || [];
-        const varHtml = '<div class="cl-variants" style="margin-top:14px"><div style="display:flex;gap:8px;align-items:center"><strong>Other tones</strong>' +
+        const varHtml = '<div class="cl-variants"><div class="tone-bar"><strong>Other tones</strong>' +
           '<button class="btn" data-act="letter-variants" data-id="' + esc(sel.id) + '"' + (xtra(sel.id).busy ? " disabled" : "") + ">" + (xtra(sel.id).busy ? "Writing, about a minute…" : vs.length ? "Write again" : "Write 3 tones") + "</button></div>" +
-          vs.map((v) => '<div class="diff-card"><div style="display:flex;justify-content:space-between;align-items:center"><strong>' + esc(v.label) + '</strong>' +
-            '<button class="btn" data-act="letter-pick" data-id="' + esc(sel.id) + '" data-variant="' + esc(v.key) + '">Use this one</button></div>' +
-            (v.warnings && v.warnings.length ? '<div class="help">Check: ' + esc(v.warnings.join(" ")) + "</div>" : "") + '<div class="doc-pre">' + esc(v.text) + "</div></div>").join("") + "</div>";
+          vs.map((v) => '<article class="tone-card"><header class="tone-head"><div><strong>' + esc(v.label) + "</strong>" +
+            (v.warnings && v.warnings.length ? ' <span class="tone-warn" title="' + esc(v.warnings.join(" ")) + '">' + esc(v.warnings.join(" ")) + "</span>" : "") + "</div>" +
+            '<button class="btn primary" data-act="letter-pick" data-id="' + esc(sel.id) + '" data-variant="' + esc(v.key) + '">Use this one</button></header>' +
+            '<div class="doc-pre tone-text">' + esc(v.text) + "</div></article>").join("") + "</div>";
         content = (doc.cover_letter
           ? '<div class="doc-pre">' + esc(doc.cover_letter) + "</div>"
           : '<p class="help">' + esc(doc.cover_letter_message || "Cover letter has not been generated yet.") + "</p>") + varHtml;

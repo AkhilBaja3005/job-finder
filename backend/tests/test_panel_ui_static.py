@@ -156,3 +156,7 @@ def test_use_this_one_button_does_not_use_the_data_key_attribute():
     seg = APP_JS.split('data-act="letter-pick"', 1)[1][:200]
     assert "data-variant" in seg and "data-key" not in seg
     assert "d.variant" in APP_JS.split('case "letter-pick"', 1)[1][:200]
+
+
+def test_cover_letter_tones_are_laid_out_as_spaced_cards():
+    assert 'class="tone-card"' in APP_JS and ".tone-card" in CSS and ".tone-head" in CSS and ".tone-text" in CSS

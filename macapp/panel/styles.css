@@ -518,3 +518,13 @@ td.visa { max-width: 150px; } td.visa .badge { margin: 1px 4px 1px 0; white-spac
 
 .pf-signin { display: inline-flex; gap: 2px; align-items: center; margin-left: 10px; color: var(--text-3); font-size: 12px; }
 .pf-signin .btn { height: 22px; padding: 0 8px; }
+
+/* Cover-letter tones: spaced cards, a clear header per tone, long letters scroll inside the card. */
+.cl-variants { margin-top: 24px; padding-top: 18px; border-top: .5px solid var(--line); display: grid; gap: 14px; }
+.tone-bar { display: flex; align-items: center; gap: 12px; }
+.tone-bar .btn { margin: 0; }
+.tone-card { border: .5px solid var(--line); border-radius: var(--r-md); background: var(--fill); padding: 14px 16px; display: grid; gap: 10px; }
+.tone-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.tone-head .btn { flex: none; }
+.tone-warn { display: block; margin-top: 2px; font-size: 12px; color: var(--warn); font-weight: 400; }
+.tone-text { margin: 0; max-height: 240px; overflow: auto; }
