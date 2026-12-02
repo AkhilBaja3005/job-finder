@@ -10,6 +10,10 @@ The flow is the standard one for native apps (OAuth with PKCE and a loopback add
 4. The app trades the code plus its verifier for the session token with `exchange()`. A stolen code is useless without the
    verifier, and a code works once and for two minutes.
 
+A browser extension cannot listen on a port. It starts with no port ("poll mode"): after Google, `complete()` keeps the
+one-time code against the sign-in id and shows a "return to the extension" page. The extension polls `poll()` with the
+sign-in id and its verifier until the token is ready. The verifier still protects the token.
+
 Pending sign-ins live in memory: they last minutes, and a restart only means the user clicks Sign in again."""
 from __future__ import annotations
 
@@ -32,6 +36,9 @@ _STATE = re.compile(r"^[A-Za-z0-9_-]{16,128}$")
 _lock = threading.Lock()
 _pending: Dict[str, Dict[str, Any]] = {}   # sign-in id -> {challenge, port, state, expires}
 _codes: Dict[str, Dict[str, Any]] = {}     # one-time code -> {token, challenge, expires}
+_ready: Dict[str, Dict[str, Any]] = {}     # poll mode: sign-in id -> {code, expires}
+POLL_DONE = "poll-done"                    # what complete() returns in poll mode: there is no address to go back to
+PENDING = "pending"                        # what poll() returns while the user is still on Google's page
 
 
 class AppLoginError(ValueError):
@@ -43,19 +50,19 @@ def challenge_for(verifier: str) -> str:
 
 
 def _sweep(now: float) -> None:
-    for table in (_pending, _codes):
+    for table in (_pending, _codes, _ready):
         for key in [k for k, v in table.items() if v["expires"] < now]:
             table.pop(key, None)
 
 
-def begin(challenge: str, port: int, state: str, now: Optional[float] = None) -> str:
+def begin(challenge: str, port: Optional[int], state: str, now: Optional[float] = None) -> str:
     """Remembers a sign-in the app started. Only a loopback port and a well-formed challenge are accepted."""
     now = time.time() if now is None else now
     if not isinstance(challenge, str) or not _B64URL.match(challenge):
         raise AppLoginError("The sign-in request is not valid.")
     if not isinstance(state, str) or not _STATE.match(state):
         raise AppLoginError("The sign-in request is not valid.")
-    if not isinstance(port, int) or isinstance(port, bool) or not 1024 <= port <= 65535:
+    if port is not None and (not isinstance(port, int) or isinstance(port, bool) or not 1024 <= port <= 65535):
         raise AppLoginError("The sign-in request is not valid.")
     with _lock:
         _sweep(now)
@@ -76,6 +83,9 @@ def complete(login_id: str, session_token: str, now: Optional[float] = None) -> 
             return None
         code = secrets.token_urlsafe(32)
         _codes[code] = {"token": session_token, "challenge": entry["challenge"], "expires": now + CODE_TTL}
+        if entry["port"] is None:
+            _ready[login_id] = {"code": code, "expires": now + CODE_TTL}
+            return POLL_DONE
     return "http://127.0.0.1:%d/callback?%s" % (entry["port"], urlencode({"code": code, "state": entry["state"]}))
 
 
@@ -94,7 +104,23 @@ def exchange(code: str, verifier: str, now: Optional[float] = None) -> Optional[
     return entry["token"]
 
 
+def poll(login_id: str, verifier: str, now: Optional[float] = None) -> Optional[str]:
+    """Poll mode. Returns PENDING while Google's page is open, the token when ready, or None when unknown, expired or the verifier is wrong."""
+    now = time.time() if now is None else now
+    if not isinstance(login_id, str) or not isinstance(verifier, str):
+        return None
+    with _lock:
+        _sweep(now)
+        if login_id in _pending:
+            return PENDING if _pending[login_id]["port"] is None else None
+        ready = _ready.pop(login_id, None)
+    if ready is None:
+        return None
+    return exchange(ready["code"], verifier, now)
+
+
 def reset_for_tests() -> None:
     with _lock:
         _pending.clear()
         _codes.clear()
+        _ready.clear()
