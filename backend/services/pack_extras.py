@@ -82,18 +82,31 @@ def compare_cv(master: Dict[str, Any], tailored: Dict[str, Any]) -> Dict[str, An
 
 # ── 2. Cover-letter variants ─────────────────────────────────────────────────
 def generate_letter_variants(title: str, company: str, jd: str, candidate: Dict[str, Any],
-                             generate: Optional[Callable[..., Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
-    """One letter per tone. Each goes through the generator's own validation (`validate_letter`: length, cliches, dashes,
-    unfilled placeholders, numbers not in the profile or posting). A plain fallback template is not offered as a variant."""
+                             generate: Optional[Callable[..., Dict[str, Any]]] = None, timeout: float = 150.0) -> List[Dict[str, Any]]:
+    """One letter per tone, written at the same time (they used to run one after another, up to six model calls in a row,
+    which looked like a hang). Each goes through the generator's own validation (`validate_letter`: length, cliches, dashes,
+    unfilled placeholders, numbers not in the profile or posting). A plain fallback template is not offered as a variant.
+    Tones still running after `timeout` seconds are left out, so the window never waits forever."""
     if generate is None:
         try:
             from .cover_letter_generator import generate_structured_cover_letter as generate
         except ImportError:  # pragma: no cover
             from cover_letter_generator import generate_structured_cover_letter as generate  # type: ignore
+    from concurrent.futures import ThreadPoolExecutor, wait
+
+    def one(tone: str) -> Dict[str, Any]:
+        return generate(title, company, jd, {"candidate": candidate}, tone=tone)
+
+    pool = ThreadPoolExecutor(max_workers=len(LETTER_TONES))
+    futures = [(key, label, pool.submit(one, tone)) for key, label, tone in LETTER_TONES]
+    wait([f for _k, _l, f in futures], timeout=timeout)
+    pool.shutdown(wait=False, cancel_futures=True)
     out: List[Dict[str, Any]] = []
-    for key, label, tone in LETTER_TONES:
+    for key, label, fut in futures:
+        if not fut.done():
+            continue
         try:
-            res = generate(title, company, jd, {"candidate": candidate}, tone=tone)
+            res = fut.result()
         except Exception:  # noqa: BLE001 - one failed tone must not hide the others
             continue
         text = str(res.get("cover_letter") or "").strip()
