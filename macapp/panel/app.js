@@ -30,7 +30,7 @@
       counts: { found: 0, position: 0, submitted: 0, needs_review: 0, skipped: 0 },
       exit: null, started: false, appliedRows: [],
     },
-    review: Object.assign({ jobs: null, loading: false, dropped: null, showDropped: false, filter: "all", terms: "", query: "", selected: new Set(), minAts: 75, search: "", sort: { key: "", dir: "desc" }, platform: "", cursor: -1 }, loadReviewPrefs()),
+    review: Object.assign({ jobs: null, loading: false, filter: "all", terms: "", query: "", selected: new Set(), minAts: 75, search: "", sort: { key: "", dir: "desc" }, platform: "", cursor: -1, dropped: null, showDropped: false }, loadReviewPrefs()),
     health: { gemini: null, linkedin_wait: 0, at: 0, preflight: null },   // scan health: from preflight() and every poll()
     packs: { list: null, loading: false, selected: new Set() },
     docs: { packs: null, selectedId: null, tab: "review", data: null, loading: false },
@@ -604,8 +604,43 @@
     if (S.view === "review") renderReview();
   }
 
-      droppedHtml() + bulkUndoHtml() +
-      '<div id="rev-body"></div></section></div></div>';
+  function loadReviewPrefs() {
+    try { const p = JSON.parse(localStorage.getItem("jf.review") || "{}"); return { filter: p.filter || "all", sort: p.sort && p.sort.key ? p.sort : { key: "", dir: "desc" }, platform: p.platform || "" }; }
+    catch (_) { return {}; }
+  }
+  function saveReviewPrefs() { const r = S.review; try { localStorage.setItem("jf.review", JSON.stringify({ filter: r.filter, sort: r.sort, platform: r.platform })); } catch (_) {} }
+  /* Days until the closing date (whole days, local); null when there is none. */
+  function daysToClose(j) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(j.closing || ""); if (!m) return null;
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])), now = new Date(); now.setHours(0, 0, 0, 0);
+    return Math.round((d - now) / 86400000);
+  }
+  const SORTERS = {
+    company: (a, b) => a.company.localeCompare(b.company),
+    platform: (a, b) => (a.platform || "").localeCompare(b.platform || ""),
+    fit: (a, b) => (Number(a.fit) || 0) - (Number(b.fit) || 0),
+    closing: (a, b) => (a.closing || "9999").localeCompare(b.closing || "9999"),
+  };
+  async function loadDropped() {
+    const r = await call("list_dropped", S.review.search || null);
+    S.review.dropped = r && r.ok ? r : { counts: {}, labels: {}, dropped: [] };
+    if (S.view === "review") renderReview();
+  }
+  function droppedHtml() {
+    const d = S.review.dropped;
+    if (!d) return "";
+    const total = (d.dropped || []).length;
+    const parts = Object.keys(d.counts || {}).map((k) => esc(d.counts[k]) + " " + esc(((d.labels || {})[k] || k)).toLowerCase());
+    const summary = total ? "Last scan dropped " + total + " posting" + (total === 1 ? "" : "s") + (parts.length ? ": " + parts.join(", ") : "") + "." : "";
+    if (!total) return "";
+    let list = "";
+    if (S.review.showDropped) {
+      list = '<div class="table-wrap"><table><thead><tr><th>Job</th><th>Why</th><th>Source</th></tr></thead><tbody>' +
+        d.dropped.slice(0, 500).map((j) => '<tr><td class="job"><div class="co">' + esc(j.company) + '</div><div class="ro">' + esc(j.title) + "</div></td><td>" + badge((d.labels || {})[j.reason] || j.reason, "") + ' <span class="src">' + esc(j.why) + '</span></td><td class="num">' + esc(j.source) + "</td></tr>").join("") +
+        "</tbody></table></div>";
+    }
+    return '<div class="dropped-card" id="dropped-card"><div class="row-between" style="padding:10px 16px"><span id="dropped-summary">' + summary + '</span><button class="btn quiet" data-act="toggle-dropped">' + (S.review.showDropped ? "Hide dropped" : "Show dropped") + "</button></div>" + list + "</div>";
+  }
 
   function filteredReviewJobs() {
     const rv = S.review;
@@ -666,8 +701,7 @@
           '<button class="btn" data-act="revoke-selected"' + (rv.selected.size ? "" : " disabled") + ">Revoke selected</button>" +
         "</div>" +
       "</div>" +
-      droppedHtml() + '<div id="rev-body"></div></section></div></div>';
-      bulkUndoHtml() +
+      bulkUndoHtml() + droppedHtml() +
       '<div id="rev-body"></div></section></div></div>';
     renderReviewBody();
   }
