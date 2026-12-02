@@ -974,23 +974,24 @@
         const cp = xtra(sel.id).compare;
         const mark = {same: "", moved: "moved", changed: "changed", new: "new", dropped: "dropped"};
         content = !cp ? '<div class="skeleton" style="margin:12px 0"></div>' : (cp.ok === false ? '<p class="help">' + esc(cp.error || "Could not compare.") + "</p>" :
-          '<p class="help">' + (cp.change_count ? plural(cp.change_count, "change") + " from your master CV. Nothing here is new information: every line comes from your profile or is a rewording of one." : "The tailored CV is the same as your master CV.") + "</p>" +
+          '<div class="cmp"><p class="help cmp-note">' + (cp.change_count ? plural(cp.change_count, "change") + " from your master CV. Nothing here is new information: every line comes from your profile or is a rewording of one." : "The tailored CV is the same as your master CV.") + "</p>" +
           '<div class="diff-card"><strong>Summary</strong>' + (cp.summary.changed ? '<div class="diff-grid"><div class="diff-col"><div class="help">Master</div>' + esc(cp.summary.master) + '</div><div class="diff-col cmp-changed"><div class="help">Tailored</div>' + esc(cp.summary.tailored) + "</div></div>" : '<div class="help">Unchanged</div>') + "</div>" +
           '<div class="diff-card"><strong>Skills</strong>' + (cp.skills.changed ? '<div class="help">Added: ' + esc(cp.skills.added.join(", ") || "none") + " · Removed: " + esc(cp.skills.removed.join(", ") || "none") + "</div>" : '<div class="help">Unchanged</div>') + "</div>" +
           cp.roles.map((r) => '<div class="diff-card"><strong>' + esc(r.role) + " @ " + esc(r.company) + "</strong><ul>" + r.bullets.map((b) =>
-            '<li class="cmp-' + b.status + '">' + (mark[b.status] ? '<span class="badge">' + mark[b.status] + "</span> " : "") + esc(b.text) + (b.was ? '<div class="help">was: ' + esc(b.was) + "</div>" : "") + "</li>").join("") + "</ul></div>").join(""));
+            '<li class="cmp-row cmp-' + b.status + '"><span class="cmp-tag">' + (mark[b.status] ? esc(mark[b.status]) : "") + '</span><div class="cmp-body"><div class="cmp-text">' + esc(b.text) + "</div>" + (b.was ? '<div class="cmp-was">was: ' + esc(b.was) + "</div>" : "") + "</div></li>").join("") + "</ul></div>").join("") + "</div>");
       } else if (d.tab === "prep") {
         const pr = xtra(sel.id).prep;
         const sl = xtra(sel.id).slot;
-        content = '<form class="slot-form" data-slot-form="' + esc(sel.id) + '" style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px">' +
-          '<div class="field"><label for="slot-day">Interview date</label><input class="input" id="slot-day" type="date" value="' + esc(sl ? sl.date : "") + '"></div>' +
+        content = '<div class="prep"><form class="slot-form" data-slot-form="' + esc(sel.id) + '">' +
+          '<div class="slot-title">Interview slot</div><div class="slot-fields">' +
+          '<div class="field"><label for="slot-day">Date</label><input class="input" id="slot-day" type="date" value="' + esc(sl ? sl.date : "") + '"></div>' +
           '<div class="field"><label for="slot-time">Time</label><input class="input" id="slot-time" type="time" value="' + esc(sl ? sl.time : "") + '"></div>' +
-          '<div class="field"><label for="slot-note">Note</label><input class="input" id="slot-note" value="' + esc(sl ? sl.note : "") + '"></div>' +
-          '<button class="btn" type="submit">Save slot</button></form>' +
+          '<div class="field slot-note"><label for="slot-note">Note</label><input class="input" id="slot-note" placeholder="Optional" value="' + esc(sl ? sl.note : "") + '"></div>' +
+          '<button class="btn" type="submit">Save slot</button></div></form>' +
           (!pr ? '<div class="skeleton" style="margin:12px 0"></div>' : pr.ok === false ? '<p class="help">' + esc(pr.error || "Could not build prep.") + "</p>" :
-            '<p class="help">Questions come from the posting. Notes are lines from your CV or skills you confirmed, copied as written. Gaps are never turned into claims.</p>' +
-            '<div class="diff-list">' + pr.questions.map((q) => '<div class="diff-card"><strong>' + esc(q.q) + '</strong><div class="help">' +
-              (q.basis === "gap" ? "No evidence: " : q.basis === "confirmed" ? "You confirmed: " : "From your CV: ") + esc(q.note) + "</div></div>").join("") + "</div>");
+            '<p class="help prep-note">Questions come from the posting. Notes are lines from your CV or skills you confirmed, copied as written. Gaps are never turned into claims.</p>' +
+            '<ol class="prep-list">' + pr.questions.map((q) => '<li class="prep-q prep-' + esc(q.basis || "cv") + '"><div class="prep-qt">' + esc(q.q) + '</div><div class="prep-n"><span class="prep-tag">' +
+              (q.basis === "gap" ? "No evidence" : q.basis === "confirmed" ? "You confirmed" : "From your CV") + "</span>" + esc(q.note) + "</div></li>").join("") + "</ol>") + "</div>";
       } else if (d.tab === "cover") {
         const vs = xtra(sel.id).variants || [];
         const varHtml = '<div class="cl-variants"><div class="tone-bar"><strong>Other tones</strong>' +

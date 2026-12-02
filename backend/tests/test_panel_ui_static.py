@@ -160,3 +160,10 @@ def test_use_this_one_button_does_not_use_the_data_key_attribute():
 
 def test_cover_letter_tones_are_laid_out_as_spaced_cards():
     assert 'class="tone-card"' in APP_JS and ".tone-card" in CSS and ".tone-head" in CSS and ".tone-text" in CSS
+
+
+def test_compare_and_prep_tabs_are_laid_out_as_cards():
+    for cls in ('class="cmp"', 'class="cmp-row', 'class="prep"', 'class="prep-q'):
+        assert cls in APP_JS
+    for sel in (".cmp-row", ".cmp-tag", ".slot-form", ".prep-q", ".prep-tag"):
+        assert sel in CSS
