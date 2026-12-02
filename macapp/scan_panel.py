@@ -199,9 +199,14 @@ def load_app_prefs() -> Dict[str, Any]:
             "tour_done": bool(cfg.get("tour_done")) or os.environ.get("JOB_FINDER_APP_SELFTEST") == "1"}
 
 
+_DEMO_WS: Optional[Path] = None
+
+
 def workspace_dir() -> Path:
     """Where the profile, .env, tracker and outputs live. Defaults to the app's own folder; can point at an existing
     Job Finder folder, for example the one the command line tool already uses."""
+    if _DEMO_WS is not None:                      # the sample-data demo: a temporary folder, never the real one
+        return _DEMO_WS
     chosen = load_app_config().get("workspace")
     if chosen and Path(chosen).is_dir():
         return Path(chosen)
@@ -1636,6 +1641,7 @@ class Api:
             "saved_answers_count": self._saved_answers_count(ws),
             "window_prefs": polish.get_window_prefs(load_app_config()),
             "onboarding": self._onboarding(ws),
+            "demo": _DEMO_WS is not None,
         }
 
     @staticmethod
@@ -3182,6 +3188,69 @@ class Api:
         path, as_text = targets[what]
         platform_support.open_path(path, as_text)
         return {"ok": True}
+
+    # ── backup, restore and the sample-data demo (macapp/backup.py, macapp/demo.py) ─────────
+    def backup_plan(self) -> Dict[str, Any]:
+        """What 'Back up' would put in the zip, for the Settings card."""
+        import backup
+        if _DEMO_WS is not None:
+            return {"ok": False, "error": "Exit the demo first: it has sample data only."}
+        return {"ok": True, "items": backup.plan(workspace_dir(), True), "workspace": str(workspace_dir())}
+
+    def create_backup(self, include_signins: bool = False) -> Dict[str, Any]:
+        """One .zip in Downloads. Keys, the mailbox password and the account token are never put in it."""
+        import backup
+        if _DEMO_WS is not None:
+            return {"ok": False, "error": "Exit the demo first: it has sample data only."}
+        path = backup.create_backup(workspace_dir(), Path.home() / "Downloads", load_app_config(), bool(include_signins), _app_version())
+        return {"ok": True, "path": str(path), "includes_signins": bool(include_signins)}
+
+    def choose_backup(self) -> Dict[str, Any]:
+        """Pick a backup zip and say what it holds. Writes nothing."""
+        import backup, webview
+        picked = self._window.create_file_dialog(webview.OPEN_DIALOG, file_types=("Backup (*.zip)",)) if self._window else None
+        if not picked:
+            return {"ok": False, "cancelled": True}
+        info = backup.inspect(Path(picked[0]))
+        self._backup_pick = Path(picked[0]) if info.get("ok") else None
+        return {**info, "name": Path(picked[0]).name}
+
+    def restore_backup(self, confirmed: bool = False) -> Dict[str, Any]:
+        """Restores the zip picked with choose_backup into the data folder, only when confirmed. What it replaces is kept first."""
+        import backup
+        pick = getattr(self, "_backup_pick", None)
+        if _DEMO_WS is not None:
+            return {"ok": False, "error": "Exit the demo first."}
+        if self._runner.running:
+            return {"ok": False, "error": "A run is in progress. Stop it first."}
+        if not pick:
+            return {"ok": False, "error": "Choose a backup first."}
+        res = backup.restore_backup(pick, workspace_dir(), app_support_dir() / "replaced_by_restore", bool(confirmed))
+        if res.get("ok"):
+            config = load_app_config()
+            config.update(res.pop("prefs", {}))
+            save_app_config(config)
+            self._backup_pick = None
+        return res
+
+    def start_demo(self) -> Dict[str, Any]:
+        """Switch to a temporary sample-data workspace. The real folder is not touched."""
+        import demo
+        global _DEMO_WS
+        if _DEMO_WS is not None:
+            return {"ok": True, "demo": True}
+        if self._runner.running:
+            return {"ok": False, "error": "A run is in progress. Stop it first."}
+        _DEMO_WS = demo.create_demo_workspace()
+        return {"ok": True, "demo": True}
+
+    def exit_demo(self) -> Dict[str, Any]:
+        import demo
+        global _DEMO_WS
+        if _DEMO_WS is not None:
+            demo.remove_demo_workspace(_DEMO_WS)
+            _DEMO_WS = None
+        return {"ok": True, "demo": False}
 
     def open_url(self, url: str) -> Dict[str, Any]:
         if url.startswith(("http://", "https://", "mailto:hello@job-finder.space")):
