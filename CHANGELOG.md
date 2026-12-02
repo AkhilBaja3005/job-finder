@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.0.0
+
+### Added
+- Email code and Google sign-in, sign out, keep sync code (3.8.0)
+- Scan health (dead-key banner, pre-scan check, 429 cool-down, dropped jobs) + backend scaling (quotas, queue, shared sessions, busy retries, ops)
+- Salary and sponsorship columns, company watchlist, link retry, link scrape check
+- Funnel, reply summary, timeline, reminders, contacts, duplicate guard, confirmed reply moves, CSV export
+- Pack comparison, cover-letter tones, interview prep, calendar export
+- Persist theme/zoom, what's new, onboarding, log viewer + diagnostics, bulk approve with undo, a11y pass, shortcuts help
+- Review platform column, sort, filters, shortcuts, CSV export; per-IP rate limit and /metrics
+
+### Fixed
+- Readable Review Job column; docs: tick merged backlog, list what is open
+- Read the active tab even when Chrome hides its url (3.7.1)
+
 ## 1.9.10
 
 ### Added
