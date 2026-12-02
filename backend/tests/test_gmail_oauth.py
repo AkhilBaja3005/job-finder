@@ -201,4 +201,5 @@ def test_app_password_path_unchanged_without_google(tmp_path):
 def test_api_sign_out_deletes_token(tmp_path, monkeypatch):
     g._write_token(tmp_path, {"refresh_token": "RT"})
     monkeypatch.setattr(panel, "workspace_dir", lambda: tmp_path)
+    monkeypatch.setattr(panel, "GATE_ENABLED", False)          # CI has the Google sign-in gate on
     assert panel.Api([]).gmail_sign_out() == {"ok": True} and not (tmp_path / g.TOKEN_FILE).exists()
