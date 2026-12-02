@@ -85,3 +85,38 @@ def test_review_has_platform_sort_filter_and_shortcuts():
     assert "data-rev-sort" in APP_JS and 'id="rev-platform"' in APP_JS
     assert "jf.review" in APP_JS and "export_jobs" in APP_JS
     assert 'k === "j"' in APP_JS and "daysToClose" in APP_JS
+
+
+def test_bulk_approve_by_platform_and_core_with_undo():
+    for token in ("bulk-approve", "bulk-undo", "bulkCandidates", "lastBulk", "Core matches only", "revoke_jobs"):
+        assert token in APP_JS
+    assert "data-act=\"bulk-undo\"" in APP_JS
+
+
+def test_window_prefs_whats_new_onboarding_and_logs_use_existing_api_only():
+    for call in ("save_window_prefs", "whats_new", "dismiss_whats_new", "dismiss_onboarding", "read_logs", "save_diagnostics"):
+        assert f'call("{call}"' in APP_JS
+    assert "fetch(" not in APP_JS and "XMLHttpRequest" not in APP_JS
+
+
+def test_accessibility_basics():
+    assert 'scope="col"' in APP_JS and "aria-sort" in APP_JS
+    assert 'class="skip-link"' in INDEX and 'class="skip-link"' in DEV_INDEX
+    assert "trapTab" in APP_JS and 'e.key !== "?"' in APP_JS and "showShortcuts" in APP_JS
+    assert ".sr-only" in CSS
+
+
+def test_text_contrast_tokens_meet_wcag_aa():
+    def lum(h):
+        h = h.lstrip("#"); c = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+        c = [x / 12.92 if x <= 0.03928 else ((x + .055) / 1.055) ** 2.4 for x in c]
+        return .2126 * c[0] + .7152 * c[1] + .0722 * c[2]
+
+    def ratio(a, b):
+        hi, lo = sorted([lum(a), lum(b)], reverse=True)
+        return (hi + .05) / (lo + .05)
+
+    import re
+    light = dict(re.findall(r"--(text-3|accent|fill|bg|sidebar): (#[0-9a-f]{6})", CSS.split(":root[data-theme=\"dark\"]")[0].split("@media (prefers-color-scheme: dark)")[0]))
+    assert ratio(light["text-3"], light["fill"]) >= 4.5 and ratio(light["text-3"], light["bg"]) >= 4.5
+    assert ratio("#ffffff", light["accent"]) >= 4.5
