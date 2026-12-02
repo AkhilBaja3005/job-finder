@@ -507,3 +507,6 @@ td.visa { max-width: 150px; } td.visa .badge { margin: 1px 4px 1px 0; white-spac
 .bulk-form .help { margin: 0; }
 .bulk-form .check-inline { display: flex; align-items: center; gap: 10px; padding: 2px 0; cursor: pointer; }
 .bulk-count { margin: 0; padding: 10px 12px; border-radius: var(--r-md); background: var(--fill); color: var(--text-2); font-size: 12.5px; }
+
+.sel-count { color: var(--text-2); font-size: 12.5px; align-self: center; }
+.toolbar .search { flex: 0 1 260px; min-width: 130px; }

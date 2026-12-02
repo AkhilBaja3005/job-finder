@@ -695,10 +695,9 @@
         '<select class="select" id="rev-terms" aria-label="Pay and sponsorship filter" style="width:auto">' +
           [["", "Any pay or visa"], ["watch", "Watchlist companies"], ["nosponsor", "Hide 'No sponsorship'"], ["sponsor", "Sponsors only"], ["salary", "Pay stated"]].map(([v, l]) => '<option value="' + v + '"' + (rv.terms === v ? " selected" : "") + ">" + l + "</option>").join("") + "</select>" +
         '<div style="margin-left:auto;display:flex;gap:8px">' +
-          '<button class="btn" data-act="export-jobs" title="Save this list as a CSV in Downloads">Export CSV</button>' +
-          '<button class="btn" data-act="bulk-approve" title="Approve every pending job on one platform and/or only Core matches">Bulk approve…</button>' +
-          '<button class="btn" data-act="approve-selected"' + (rv.selected.size ? "" : " disabled") + ">Approve selected</button>" +
-          '<button class="btn" data-act="revoke-selected"' + (rv.selected.size ? "" : " disabled") + ">Revoke selected</button>" +
+          '<button class="btn quiet" data-act="export-jobs" title="Save this list as a CSV in Downloads">Export CSV</button>' +
+          '<button class="btn quiet" data-act="bulk-approve" title="Approve every pending job on one platform and/or only Core matches">Bulk approve…</button>' +
+          (rv.selected.size ? '<span class="sel-count" role="status">' + rv.selected.size + ' selected</span><button class="btn" data-act="approve-selected">Approve</button><button class="btn" data-act="revoke-selected">Revoke</button>' : "") +
         "</div>" +
       "</div>" +
       bulkUndoHtml() + droppedHtml() +
