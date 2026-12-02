@@ -30,6 +30,8 @@ from pathlib import Path
 from typing import Any, Deque, Dict, List, Optional
 
 import platform_support
+import polish
+import watchlist
 
 APP_NAME = "Job Finder"
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07")
@@ -898,7 +900,7 @@ def session_status(ws: Optional[Path] = None, fresh: bool = False) -> Dict[str, 
 
 # Calls the window may make before signing in: showing the sign-in screen, window handling, and opening links.
 OPEN_METHODS = {"get_state", "google_sign_in", "google_sign_in_status", "cancel_google_sign_in", "session_check", "drag_start", "drag_to",
-                "zoom_window", "set_theme", "open_url", "check_update"}
+                "zoom_window", "set_theme", "open_url", "check_update", "save_window_prefs"}
 
 # ── Sign in with Google ──────────────────────────────────────────────────────────
 _signin_state: Dict[str, Any] = {"state": "idle"}
@@ -1163,6 +1165,10 @@ def _ats_text(value: Any) -> str:
     return f"{text}%" if text and not text.endswith("%") else text
 
 
+def _date_text(value: Any) -> str:
+    return value.strftime("%Y-%m-%d") if hasattr(value, "strftime") else str(value or "")[:10]
+
+
 def read_tracker(ws: Path, limit: int = 20000) -> List[Dict[str, str]]:
     """Applications for the Results screen, newest first. Reads the Excel workbooks; uses the old CSV only when there are none."""
     excel = _excel_rows(ws)
@@ -1170,7 +1176,8 @@ def read_tracker(ws: Path, limit: int = 20000) -> List[Dict[str, str]]:
         return [{
             "company": str(r.get("Company") or ""), "title": str(r.get("Job Role") or ""), "status": str(r.get("Status") or ""),
             "ats": _ats_text(r.get("ATS %")), "platform": str(r.get("Platform") or ""), "url": str(r.get("Job URL") or ""),
-            "pack": str(r.get("Pack Folder") or ""),
+            "pack": str(r.get("Pack Folder") or ""), "level": str(r.get("Role Level") or r.get("Level") or ""),
+            "found": _date_text(r.get("Date Found")), "applied_on": _date_text(r.get("Date Applied")),
         } for r in reversed(excel[-limit:])]
     try:
         with _csv_path(ws).open(newline="", encoding="utf-8") as f:
@@ -1262,6 +1269,11 @@ def set_application_stage(ws: Path, url: str, stage: str) -> Dict[str, Any]:
         result = _set_stage_csv(ws, url, label)
         if not result.get("ok"):
             return result
+    try:
+        from applications_tracker.lifecycle import record_stage
+        record_stage(ws, url, stage)
+    except Exception:
+        log.debug("could not record the stage change", exc_info=True)
     code = account_secret(ws)
     if code:  # best effort: the account on job-finder.space follows along
         try:
@@ -1342,8 +1354,33 @@ def check_replies(ws: Path) -> Dict[str, Any]:
         changes = find_updates(read_tracker(ws, 5000), messages)
     except Exception as exc:
         return {"ok": False, "error": f"Could not read the mailbox: {str(exc)[:100]}"}
-    applied = [c for c in changes if set_application_stage(ws, c["url"], c["stage"]).get("ok")]
-    return {"ok": True, "checked": len(messages), "updated": len(applied), "changes": [{"company": c["company"], "stage": c["stage"]} for c in applied]}
+    from applications_tracker import lifecycle
+    split = lifecycle.queue_or_apply(ws, changes)       # the first few moves wait for the owner's yes
+    applied = [c for c in split["apply"] if set_application_stage(ws, c["url"], c["stage"]).get("ok")]
+    return {"ok": True, "checked": len(messages), "updated": len(applied), "changes": [{"company": c["company"], "stage": c["stage"]} for c in applied],
+            "pending": len(lifecycle.pending_moves(ws))}
+
+
+def _pack_built_day(ws: Path, row: Dict[str, Any]) -> str:
+    """The day the pack's CV file was last written, when the pack folder exists."""
+    folder = str(row.get("pack") or "").strip()
+    if not folder:
+        return ""
+    p = Path(folder) if Path(folder).is_absolute() else ws / folder
+    for name in ("cv.pdf", "REVIEW.md"):
+        if (p / name).is_file():
+            return time.strftime("%Y-%m-%d", time.localtime((p / name).stat().st_mtime))
+    return ""
+
+
+def confirm_pending_move(ws: Path, url: str, stage: str, accept: bool) -> Dict[str, Any]:
+    from applications_tracker import lifecycle
+    hit = lifecycle.resolve_pending(ws, url, stage, accept)
+    if hit is None:
+        return {"ok": False, "error": "That suggestion is no longer waiting."}
+    if accept:
+        return set_application_stage(ws, url, stage)
+    return {"ok": True}
 
 
 # ── problem report (nothing is sent; the user copies it into an email) ──────────
@@ -1406,6 +1443,7 @@ class Api:
         self._window: Any = None
         self._synced_after_run = True  # nothing to sync until a run has been started
         self._notified = True
+        self._watch_checked = True
         self._browser: Dict[str, Any] = {"installing": False, "error": ""}
         self._launcher = launcher
         self._dock: Any = None
@@ -1419,9 +1457,11 @@ class Api:
             "workspace": str(ws), "prefs": read_preferences(ws), "keys": key_status(ws), "portal_password": portal_password_status(ws),
             "running": self._runner.running, "version": _app_version(), "platform": platform_support.NAME, "mailbox": mailbox_status(ws), "stages": stage_counts(read_tracker(ws, 5000)), "usage_today": usage_today_for(ws), "cloud": cloud_status(ws), "session": {**session_status(ws), "signing_in": _signin_state.get("state") == "waiting", "error": _signin_state.get("error", "") if _signin_state.get("state") == "error" else ""}, "profile_check": profile_check(ws), "about_you": _about_state(ws),
             "browser": {"ready": browser_ready(), **self._browser}, "boards": boards_status(ws),
-            "app_prefs": load_app_prefs(), "chrome_found": chrome_found(),
+            "app_prefs": load_app_prefs(), "watchlist": watchlist.parse_names(load_app_config().get("watchlist") or []), "chrome_found": chrome_found(),
             "update": _cached_update_state(),
             "saved_answers_count": self._saved_answers_count(ws),
+            "window_prefs": polish.get_window_prefs(load_app_config()),
+            "onboarding": self._onboarding(ws),
         }
 
     @staticmethod
@@ -1612,6 +1652,7 @@ class Api:
         result = self._runner.start(build_scan_args(form), {**build_run_env(form, ws), **self._dock_env()}, ws, "scan")
         self._synced_after_run = not result.get("ok")
         self._notified = not result.get("ok")
+        self._watch_checked = not result.get("ok")
         return result
 
     def run_command(self, name: str, extra: Optional[List[str]] = None) -> Dict[str, Any]:
@@ -1647,11 +1688,45 @@ class Api:
             self._notified = True
             counts = result["counts"]
             notify("Job Finder", f"Run finished: {counts['submitted']} submitted, {counts['needs_review']} to review." if result["exit_code"] in (0, None) else "The run ended with an error.")
+        if not result["running"] and not self._watch_checked and result.get("title") == "scan":
+            self._watch_checked = True
+            self._alert_watchlist()
         if not result["running"] and not self._synced_after_run:
             self._synced_after_run = True  # once per run
             if (account_secret(workspace_dir()) or mailbox_status(workspace_dir())["configured"]) and result.get("title") == "scan":
                 threading.Thread(target=self._sync_and_report, daemon=True).start()
         return result
+
+    def _alert_watchlist(self) -> None:
+        """System notification for new jobs at watched companies; each job alerts once."""
+        try:
+            cfg = load_app_config()
+            names = cfg.get("watchlist") or []
+            if not names:
+                return
+            ws = workspace_dir()
+            with self._ws_env(ws):
+                from services import searches
+                from services.excel_tracker import ExcelTracker
+                s = searches.resolve_current()
+                rows = ExcelTracker(s.scanned).rows() if s.exists else []
+            seen = cfg.get("watch_seen") or []
+            hits = watchlist.new_hits(rows, names, seen)
+            if hits:
+                notify("Job Finder: watched company", watchlist.alert_text(hits))
+                cfg["watch_seen"] = (seen + [str(h.get("Job URL")) for h in hits])[-2000:]
+                save_app_config(cfg)
+        except Exception:
+            log.debug("watchlist alert failed", exc_info=True)
+
+    def get_watchlist(self) -> Dict[str, Any]:
+        return {"ok": True, "companies": watchlist.parse_names(load_app_config().get("watchlist") or [])}
+
+    def save_watchlist(self, text: Any) -> Dict[str, Any]:
+        config = load_app_config()
+        config["watchlist"] = watchlist.parse_names(text)
+        save_app_config(config)
+        return {"ok": True, "companies": config["watchlist"]}
 
     def _sync_and_report(self) -> None:
         ws = workspace_dir()
@@ -1712,9 +1787,14 @@ class Api:
             "fit": fit,
             "scored_by": str(r.get("Scored By") or ""),
             "scored_reason": scored_reason(r),
+            "platform": str(r.get("Platform") or ""),
             "match": str(r.get("Match") or ""),
             "closing": str(r.get("Closing Date") or "").replace(" 00:00:00", ""),
             "url": str(r.get("Job URL") or ""),
+            "salary": str(r.get("Salary") or ""),
+            "sponsorship": str(r.get("Sponsorship") or ""),
+            "uk_sponsor": str(r.get("UK Sponsor") or ""),
+            "watch": watchlist.is_watched(str(r.get("Company") or ""), load_app_config().get("watchlist") or []),
             "approved": str(r.get("Approve") or "").strip().lower() == "yes" or str(r.get("Status") or "") == "Approved",
         }
 
@@ -1826,6 +1906,23 @@ class Api:
             return {"ok": True, "results": results, "added": sum(1 for r in results if r["status"] == "added"),
                     "search": s.name}
 
+    def export_jobs(self, search: Optional[str] = None) -> Dict[str, Any]:
+        """Write the Review list to a CSV in Downloads and open the folder."""
+        listed = self.list_jobs(search)
+        jobs = listed.get("jobs") or []
+        if not jobs:
+            return {"ok": False, "error": "Nothing to export yet."}
+        cols = ["company", "role", "platform", "level", "years", "match", "fit", "scored_by", "closing", "approved", "url"]
+        folder = Path.home() / "Downloads"
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"job-finder-review-{date.today().isoformat()}.csv"
+        with path.open("w", newline="", encoding="utf-8-sig") as f:
+            w = csv.writer(f)
+            w.writerow(cols)
+            for j in jobs:
+                w.writerow([("yes" if j.get(c) else "no") if c == "approved" else j.get(c, "") for c in cols])
+        return {"ok": True, "path": str(path), "count": len(jobs)}
+
     def approve_jobs(self, payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         ws = workspace_dir()
         data = payload or {}
@@ -1836,7 +1933,23 @@ class Api:
             ids = [int(i) for i in data["ids"]] if data.get("ids") else None
             min_ats = int(data["min_ats"]) if data.get("min_ats") is not None else None
             res = approval.approve_jobs(ExcelTracker(s.scanned), ExcelTracker(s.approved), ids=ids, min_ats=min_ats)
-            return {"ok": True, "approved": len(res["approved"])}
+        warnings = self._after_approve(ws, res["approved"])
+        out: Dict[str, Any] = {"ok": True, "approved": len(res["approved"])}
+        if warnings:
+            out["duplicates"] = warnings
+        return out
+
+    def _after_approve(self, ws: Path, approved: List[Dict[str, Any]]) -> List[Dict[str, str]]:
+        """Records the approval date and warns about jobs already tracked on another platform (same company and title)."""
+        from applications_tracker import lifecycle
+        existing, warnings = read_tracker(ws, 20000), []
+        for job in approved:
+            url = str(job.get("Job URL") or "")
+            lifecycle.record_event(ws, url, "approved")
+            twin = lifecycle.find_duplicate(str(job.get("Company") or ""), str(job.get("Job Role") or ""), url, existing)
+            if twin:
+                warnings.append({"company": twin["company"], "title": twin["title"], "platform": twin["platform"], "status": twin["status"]})
+        return warnings
 
     def revoke_jobs(self, payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         ws = workspace_dir()
@@ -2068,6 +2181,147 @@ class Api:
             prof["candidate"] = cand
             self._write_profile(ws, prof)
         return {"ok": True, "items": cand["confirmed_experience"]}
+
+    # ── Documents extras: compare with master, letter tones, interview prep, calendar ──
+    def _pack_ctx(self, job_id: str):
+        """(search, approved row, pack folder, candidate dict) or (None, error dict). Call inside _ws_env."""
+        from services import searches
+        s = searches.resolve_current()
+        row = self._find_approved_row(s, str(job_id))
+        if not row:
+            return None, {"ok": False, "error": f"Approved job #{job_id} not found."}
+        return (s, row, self._pack_folder(s, row), (self._read_profile(workspace_dir()).get("candidate") or {})), None
+
+    @staticmethod
+    def _read_json(path: Path) -> Any:
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+
+    def compare_pack_cv(self, job_id: str) -> Dict[str, Any]:
+        """Tailored CV against the master CV (built from the profile), changes marked, before the owner signs off."""
+        with self._ws_env(workspace_dir()):
+            ctx, err = self._pack_ctx(job_id)
+            if err:
+                return err
+            _s, _row, folder, cand = ctx
+            tailored = self._read_json(folder / "cv.json")
+            if not isinstance(tailored, dict):
+                return {"ok": False, "error": "The tailored CV has not been generated yet."}
+            from services import cv_tailor, pack_extras
+            res = pack_extras.compare_cv(cv_tailor.master_cv_from_profile(cand), tailored)
+            return {"ok": True, **res}
+
+    def generate_letter_variants(self, job_id: str) -> Dict[str, Any]:
+        """2-3 cover letters in different tones from the same confirmed facts. Saved beside the pack; the owner picks one."""
+        with self._ws_env(workspace_dir()):
+            ctx, err = self._pack_ctx(job_id)
+            if err:
+                return err
+            _s, row, folder, cand = ctx
+            jd_file = folder / "job_description.txt"
+            jd = jd_file.read_text(encoding="utf-8", errors="replace") if jd_file.is_file() else ""
+            if not jd.strip():
+                return {"ok": False, "error": "No job description saved for this pack, so letters cannot be written."}
+            from services import pack_extras
+            variants = pack_extras.generate_letter_variants(str(row.get("Job Role") or ""), str(row.get("Company") or ""), jd, cand)
+            if not variants:
+                return {"ok": False, "error": "The AI could not write letter variants right now. Your current letter is unchanged."}
+            (folder / "cover_letter_variants.json").write_text(json.dumps(variants, indent=2, ensure_ascii=False), encoding="utf-8")
+            return {"ok": True, "variants": variants}
+
+    def list_letter_variants(self, job_id: str) -> Dict[str, Any]:
+        with self._ws_env(workspace_dir()):
+            ctx, err = self._pack_ctx(job_id)
+            if err:
+                return err
+            v = self._read_json(ctx[2] / "cover_letter_variants.json")
+            return {"ok": True, "variants": v if isinstance(v, list) else []}
+
+    def choose_letter_variant(self, job_id: str, key: str) -> Dict[str, Any]:
+        """Make one saved variant the pack's cover letter (text and PDF). Refused if it holds a number the profile lacks."""
+        with self._ws_env(workspace_dir()):
+            ctx, err = self._pack_ctx(job_id)
+            if err:
+                return err
+            _s, row, folder, cand = ctx
+            variants = self._read_json(folder / "cover_letter_variants.json") or []
+            pick = next((v for v in variants if isinstance(v, dict) and v.get("key") == key), None)
+            if not pick:
+                return {"ok": False, "error": "That letter variant is not saved. Generate variants again."}
+            jd_file = folder / "job_description.txt"
+            jd = jd_file.read_text(encoding="utf-8", errors="replace") if jd_file.is_file() else ""
+            from services import application_pack, pack_extras
+            problems = pack_extras.check_chosen_letter(str(pick["text"]), cand, jd)
+            if problems:
+                return {"ok": False, "error": "This letter was not saved: " + " ".join(problems)}
+            (folder / "cover_letter.txt").write_text(str(pick["text"]).strip() + "\n", encoding="utf-8")
+            application_pack._render_pdf(application_pack.letter_html(str(cand.get("name") or ""), str(row.get("Company") or ""), str(pick["text"])),
+                                         str(folder / "cover_letter.pdf"))
+            return {"ok": True, "text": pick["text"]}
+
+    def interview_prep(self, job_id: str) -> Dict[str, Any]:
+        with self._ws_env(workspace_dir()):
+            ctx, err = self._pack_ctx(job_id)
+            if err:
+                return err
+            _s, row, folder, cand = ctx
+            jd_file = folder / "job_description.txt"
+            jd = jd_file.read_text(encoding="utf-8", errors="replace") if jd_file.is_file() else ""
+            from services import pack_extras
+            return pack_extras.interview_prep(cand, jd, str(row.get("Job Role") or ""), str(row.get("Company") or ""))
+
+    def _slots_path(self) -> Path:
+        return workspace_dir() / "interview_slots.json"
+
+    def list_interview_slots(self) -> Dict[str, Any]:
+        v = self._read_json(self._slots_path())
+        return {"ok": True, "slots": v if isinstance(v, list) else []}
+
+    def set_interview_slot(self, job_id: str, day: str, time: str = "", note: str = "", title: str = "", company: str = "") -> Dict[str, Any]:
+        """Remember an interview date (YYYY-MM-DD) and optional time (HH:MM) for a job. An empty day removes it."""
+        import re
+        jid = str(job_id or "").strip()
+        if not jid:
+            return {"ok": False, "error": "Choose a job."}
+        slots = [x for x in self.list_interview_slots()["slots"] if str(x.get("job_id")) != jid]
+        if str(day or "").strip():
+            if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(day)):
+                return {"ok": False, "error": "Date must look like 2026-12-15."}
+            if time and not re.fullmatch(r"\d{2}:\d{2}", str(time)):
+                return {"ok": False, "error": "Time must look like 14:30."}
+            slots.append({"job_id": jid, "date": str(day), "time": str(time or ""), "note": str(note or "")[:300],
+                          "title": str(title or ""), "company": str(company or "")})
+        self._slots_path().write_text(json.dumps(slots, indent=2), encoding="utf-8")
+        return {"ok": True, "slots": slots}
+
+    def export_calendar(self, payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """Write closing dates (Review) and saved interview slots to Downloads/job-finder-calendar.ics."""
+        data = payload or {}
+        ws = workspace_dir()
+        with self._ws_env(ws):
+            from services import pack_extras, searches
+            from services.excel_tracker import ExcelTracker
+            s = searches.resolve_current(known_search(data.get("search")))
+            events: List[Dict[str, Any]] = []
+            for r in (ExcelTracker(s.scanned).rows() if s.exists else []):
+                j = self._job_dict(r)
+                if j["closing"] and str(r.get("Status") or "") not in ("Rejected", "Skipped"):
+                    events.append({"kind": "closing", "job_id": j["id"], "title": j["role"], "company": j["company"],
+                                   "date": j["closing"], "url": j["url"]})
+            for sl in self.list_interview_slots()["slots"]:
+                events.append({"kind": "interview", "job_id": sl.get("job_id"), "title": sl.get("title"), "company": sl.get("company"),
+                               "date": sl.get("date"), "time": sl.get("time"), "note": sl.get("note")})
+            ics = pack_extras.build_ics(events)
+            n = ics.count("BEGIN:VEVENT")
+            if not n:
+                return {"ok": False, "error": "No closing dates or interview slots to export."}
+            out_dir = Path.home() / "Downloads"
+            out_dir.mkdir(parents=True, exist_ok=True)
+            path = out_dir / "job-finder-calendar.ics"
+            path.write_text(ics, encoding="utf-8", newline="")
+            return {"ok": True, "path": str(path), "events": n}
 
     # ── LaTeX CV: edit the source, compile it, preview it as images, use it for applications ──
     def _pack_dir(self, job_id: str) -> Optional[Path]:
@@ -2523,6 +2777,53 @@ class Api:
     def check_replies_now(self) -> Dict[str, Any]:
         return check_replies(workspace_dir())
 
+    def confirm_reply_move(self, url: str, stage: str, accept: bool = True) -> Dict[str, Any]:
+        return confirm_pending_move(workspace_dir(), url, stage, bool(accept))
+
+    def get_dashboard(self) -> Dict[str, Any]:
+        """Funnel by week, replies by platform and level, follow-up reminders, suggestions waiting for a yes, and twin jobs."""
+        from applications_tracker import lifecycle
+        ws = workspace_dir()
+        return {"ok": True, **lifecycle.dashboard(read_tracker(ws, 20000), ws)}
+
+    def get_timeline(self, url: str) -> Dict[str, Any]:
+        from applications_tracker import lifecycle
+        ws = workspace_dir()
+        row = next((r for r in read_tracker(ws, 20000) if r.get("url") == url), {"url": url})
+        store = lifecycle.load_store(ws)
+        return {"ok": True, "timeline": lifecycle.timeline({**row, "pack_built": _pack_built_day(ws, row)}, store),
+                "contacts": store["apps"].get(url.strip(), {}).get("contacts", [])}
+
+    def snooze_followup(self, url: str, days: int = 3) -> Dict[str, Any]:
+        from applications_tracker import lifecycle
+        return {"ok": True, "until": lifecycle.snooze(workspace_dir(), url, days)}
+
+    def mark_replied(self, url: str) -> Dict[str, Any]:
+        from applications_tracker import lifecycle
+        lifecycle.mark_replied(workspace_dir(), url)
+        return {"ok": True}
+
+    def save_contact(self, url: str, name: str, linkedin: str = "", last_contact: str = "") -> Dict[str, Any]:
+        from applications_tracker import lifecycle
+        return lifecycle.add_contact(workspace_dir(), url, name, linkedin, last_contact)
+
+    def delete_contact(self, url: str, name: str) -> Dict[str, Any]:
+        from applications_tracker import lifecycle
+        return lifecycle.remove_contact(workspace_dir(), url, name)
+
+    def export_applications(self) -> Dict[str, Any]:
+        """Write the Applications list to a CSV in Downloads."""
+        from applications_tracker import lifecycle
+        ws = workspace_dir()
+        rows = read_tracker(ws, 20000)
+        if not rows:
+            return {"ok": False, "error": "Nothing to export yet."}
+        folder = Path.home() / "Downloads"
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"job-finder-applications-{date.today().isoformat()}.csv"
+        path.write_text(lifecycle.to_csv(rows, lifecycle.load_store(ws)), encoding="utf-8-sig", newline="")
+        return {"ok": True, "path": str(path), "count": len(rows)}
+
     def schedule_status(self) -> Dict[str, Any]:
         import scheduler
         return {"ok": True, **scheduler.status(workspace=workspace_dir())}
@@ -2586,6 +2887,52 @@ class Api:
 
     def problem_report(self) -> Dict[str, Any]:
         return {"ok": True, "text": diagnostics_report(workspace_dir())}
+
+    # ── app polish: window prefs, what's new, first-run checklist, logs ───────────
+    def save_window_prefs(self, values: Dict[str, Any], label: str = "main") -> Dict[str, Any]:
+        """Theme and zoom for this window, kept in app.json so they survive cleared web storage."""
+        save_app_config(polish.set_window_prefs(load_app_config(), values, label))
+        return {"ok": True}
+
+    def _onboarding(self, ws: Path) -> Dict[str, Any]:
+        cfg = load_app_config()
+        return polish.onboarding_steps(
+            signed_in=bool(account_token(ws) or account_secret(ws)), profile_exists=profile_path(ws).is_file(),
+            gemini_set=bool(key_status(ws)["gemini"]["set"]),
+            test_scan_done=bool(cfg.get("test_scan_done")) or polish.scan_logged(logs_dir()),
+            dismissed=bool(cfg.get("onboarding_dismissed")))
+
+    def dismiss_onboarding(self) -> Dict[str, Any]:
+        config = load_app_config()
+        config["onboarding_dismissed"] = True
+        save_app_config(config)
+        return {"ok": True}
+
+    def whats_new(self) -> Dict[str, Any]:
+        """Release notes since the version last seen. The first run records the version and shows nothing."""
+        config = load_app_config()
+        current = _app_version()
+        res = polish.whats_new(polish.find_changelog(), current, str(config.get("seen_version") or ""))
+        if res.get("first_run") and current:
+            config["seen_version"] = current
+            save_app_config(config)
+        return {"ok": True, **res}
+
+    def dismiss_whats_new(self) -> Dict[str, Any]:
+        config = load_app_config()
+        config["seen_version"] = _app_version()
+        save_app_config(config)
+        return {"ok": True}
+
+    def read_logs(self, errors_only: bool = False) -> Dict[str, Any]:
+        return {"ok": True, **polish.read_logs(logs_dir(), bool(errors_only))}
+
+    def save_diagnostics(self) -> Dict[str, Any]:
+        """Writes one scrubbed text file (version, settings summary, recent logs) to Downloads. Nothing is sent."""
+        ws = workspace_dir()
+        text = polish.build_diagnostics(diagnostics_report(ws).split("\n--- app.log")[0].splitlines(), logs_dir())
+        path = polish.write_diagnostics(text, Path.home() / "Downloads")
+        return {"ok": True, "path": str(path), "text": text}
 
     def choose_profile_and_import(self) -> Dict[str, Any]:
         import webview

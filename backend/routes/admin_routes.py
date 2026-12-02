@@ -16,6 +16,13 @@ def healthz():
     return {"status": "ok", "service": "job-finder-backend"}
 
 
+@router.get("/metrics")
+def metrics():
+    """Aggregate request counts and latency since this process started. No user data."""
+    from services import traffic
+    return {**traffic.metrics.snapshot(), "limits_per_minute": traffic.limiter.limits(), "rate_limit_on": traffic.enabled()}
+
+
 @router.post("/clear_cache")
 async def clear_cache(request: Request):
     """Resets user-scoped temporary files and caches."""

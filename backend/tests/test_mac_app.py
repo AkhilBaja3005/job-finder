@@ -780,7 +780,11 @@ def test_check_replies_updates_matching_rows(tmp_path, monkeypatch):
         scan_panel.write_env_value(ws, k, v)
     monkeypatch.setattr(replies, "fetch_messages", lambda *a, **k: [{"from": "jo@beta.io", "subject": "Interview with Beta", "body": "Can we schedule a call?"}])
     out = scan_panel.check_replies(ws)
-    assert out["ok"] and out["updated"] == 1 and out["changes"] == [{"company": "Beta", "stage": "interview"}]
+    assert out["ok"] and out["updated"] == 0 and out["pending"] == 1   # the first moves wait for the owner's yes
+    from applications_tracker import lifecycle
+    move = lifecycle.pending_moves(ws)[0]
+    assert (move["company"], move["stage"]) == ("Beta", "interview")
+    assert scan_panel.confirm_pending_move(ws, move["url"], move["stage"], True)["ok"]
     assert [r["Status"] for r in scan_panel._csv_all(ws)] == ["Applied", "Applied", "Interview"]
     assert scan_panel.check_replies(ws)["updated"] == 0  # a second check changes nothing
 
@@ -1443,3 +1447,26 @@ def test_save_search_and_prefs_persist_search_json(tmp_path, monkeypatch):
     listed = api.list_searches()["searches"]
     match = next(x for x in listed if x["name"] == created["search"])
     assert match["topic"] == "AI Engineer, ML Engineer" and match["level"] == "graduate" and match["location"] == "Manchester"
+
+
+def test_export_jobs_writes_a_csv_with_platform(tmp_path, monkeypatch):
+    import csv
+    import scan_panel
+    from services import searches
+    from services.excel_tracker import ExcelTracker
+
+    monkeypatch.setattr(scan_panel, "workspace_dir", lambda: tmp_path)
+    monkeypatch.setenv("JOB_FINDER_ROOT", str(tmp_path))
+    monkeypatch.setattr(scan_panel.Path, "home", classmethod(lambda cls: tmp_path))
+    api = scan_panel.Api([sys.executable])
+    assert api.export_jobs()["ok"] is False  # nothing scanned yet
+
+    s, _ = searches.get_or_create("exp", topic="ai", level="intern", location="London")
+    searches.set_current(s.name)
+    ExcelTracker(s.scanned).add_jobs([{"Company": "Acme", "Job Role": "AI Intern", "ATS %": 88, "Platform": "Greenhouse", "Job URL": "https://example.com/1"}])
+    out = api.export_jobs("exp")
+    assert out["ok"] and out["count"] == 1
+    with open(out["path"], newline="", encoding="utf-8-sig") as f:
+        row = next(csv.DictReader(f))
+    assert row["platform"] == "Greenhouse" and row["company"] == "Acme" and row["approved"] == "no"
+    assert api.list_jobs("exp")["jobs"][0]["platform"] == "Greenhouse"

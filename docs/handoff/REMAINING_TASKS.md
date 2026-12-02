@@ -46,7 +46,80 @@ Owner: **Agent** = a coding agent can do it. **Owner** = needs the repository ow
 - [x] Remove the scratch worktree `../job-finder-cv-eval` after the open PR merges (`git worktree remove`).
 - [x] Keep `docs/handoff/STATUS.md` current when you stop.
 
-## 6b. Scan health (Agent)
+## 6b. Product backlog (added Dec 2026; Agent unless marked Owner)
+Review page
+- [x] Platform column in Review (and in the search box). Not committed yet.
+- [x] Sortable columns (Fit, Closing, Platform, Company) and a Platform filter next to All / Pending / Approved.
+- [x] Closing-date alerts (done: "Nd left" badge in Review, sort by Closing; not done: home-summary line).
+- [x] Show the reason a job was dropped (level, off-topic, duplicate, closed) next to the Funnel line, with a "show dropped" list.
+- [x] Bulk actions: approve by platform, approve by match (Core only), undo last bulk approve (Review > Bulk approve…; undo covers the last bulk approve only).
+- [x] Remember filter, sort and platform across restarts (selection is not kept).
+Scoring and keys
+- [x] Warn in the UI when a Gemini key is dead or missing instead of silently scoring by keyword; label Keyword rows with the reason.
+- [x] Pre-scan check panel: Chrome logins present, Gemini key live, LinkedIn cool-down status, tab limit, disk space.
+- [x] Show the LinkedIn 429 cool-down countdown in the Run page.
+Apply and follow-up
+- [ ] Follow-up reminders at day 7 and day 14 after Apply, using reply detection; "snooze" and "mark replied".
+- [x] Interview prep from the pack: likely questions per job from `jd_analyzer` and the Evidence panel; answers use only confirmed facts.
+- [ ] Per-application timeline (found, approved, pack built, applied, reply, interview, outcome).
+- [ ] Outcome tracking (rejected, interview, offer) and a simple "which platform / role level replies most" summary.
+- [ ] Duplicate-application guard across platforms (same company + title on LinkedIn and Greenhouse).
+Sources and links
+- [x] Real scrape test of pasted job links on LinkedIn, Greenhouse, Lever, Workday; show a clear error per failure reason. (done: see `LINK_SCRAPE_CHECK.md`; Workday rate-limits, re-test from another network)
+- [x] Paste several links at once with per-link status; "retry failed". (done)
+- [x] More sources behind the existing filters; `job-finder boards refresh` run from the app (4.2). (boards refresh is in Settings, progress on the Search page)
+Extension and website
+- [ ] View the extension popup and the website Evidence & Risk panel in real Chrome and on the deployed site (only jsdom-tested so far).
+- [ ] Owner: re-run "Publish Chrome Extension" for 3.7.0 after the privacy-policy field is set to `https://www.job-finder.space/privacy.html` and the draft is saved.
+- [ ] "I have this" in the extension: test against the live backend.
+Quality and ops
+- [ ] Smoke test on the hosted container import path (`/app/backend`, no editable install) so PR 190-style crashes fail CI.
+- [ ] Uptime check on `/healthz` and the privacy page with an alert.
+- [x] Log viewer in the app (Settings > Log files > View…, errors-only filter, scrubbed) and "Copy diagnostics".
+- [x] Accessibility pass on the panel: skip link, dialog focus trap and focus return, contrast tokens (WCAG AA, tested), table `scope`/`aria-sort`. Not done: a screen-reader run on a real Mac.
+- [ ] Windows pass for every panel change above.
+- [ ] Owner: replace the dead Gemini key; rotate secrets (see section 5).
+
+## 6c. More ideas (added Dec 2026; Agent unless marked Owner)
+- [x] Salary and visa/sponsorship: parse pay and sponsorship from the JD, show columns, filter and flag. (`job_terms.py`; Pay and Visa columns and filter in Review)
+- [x] Company watchlist: target companies; alert the day a matching role appears. (Settings; notification after a scan, star in Review)
+- [ ] Weekly funnel dashboard (found, approved, applied, replied, interview); builds on outcome tracking in 6b.
+- [ ] Email-linked status: reply detection moves a row to Interview or Rejected automatically (owner confirms first N).
+- [x] Calendar export (.ics) for closing dates and interview slots; optional Google / Apple Calendar.
+- [x] Cover-letter variants: 2-3 tones per job; confirmed facts only.
+- [ ] Recruiter and contact tracker per application (name, LinkedIn link, last contact).
+- [ ] Pack comparison: tailored CV vs master with changes highlighted before approval.
+- [x] Review keyboard shortcuts J/K/A/O, with a help overlay on `?` (and Settings > Keyboard shortcuts).
+- [x] Export Review to CSV in Downloads (Applications export not done).
+- [x] Persist theme and zoom per window (kept in `app.json` under `windows.main`, restored at start; the localStorage copy remains a fallback).
+- [x] Update notice with "what's new" from CHANGELOG (shown once after an update; `CHANGELOG.md` is bundled by `job_finder.spec`).
+- [x] Onboarding checklist: sign in, add CV, add Gemini key, test scan (Search page; hide button; test scan = a scan log exists).
+- [x] "Copy diagnostics" button: logs + version in one scrubbed file in Downloads, also copied (no telemetry).
+- [ ] Read-only mobile status page on the website.
+
+## 6d. Website traffic plan (Hosting: one Hugging Face Space container serves the React build and the FastAPI backend; Supabase for data)
+Implementation order, each step its own PR:
+1. [x] **Measure first** (done: `GET /metrics`; not done: the staging stress run). Add request-count, latency and error metrics to `/healthz` or `/metrics`; run `backend/stress_test.py` against a staging Space to find the real ceiling (requests/s, RAM, CPU).
+2. [ ] **Static files off the app.** Put the React build and `privacy.html` behind a CDN (Cloudflare in front of `www.job-finder.space`; long cache for hashed assets, short for `index.html`). The container then only serves API calls.
+3. [x] **Rate limits per IP** (done: heavy 20/min, general 240/min, `Retry-After`, env `JOB_FINDER_RATE_HEAVY`, `JOB_FINDER_RATE_GENERAL`, `JOB_FINDER_RATE_LIMIT=0`; not done: per-user, shared across workers) on every route; stricter on the costly ones (analyze_job, tailor, scrape, confirm_experience, contact form). Return 429 with `Retry-After`. Keep existing auth rate limit.
+4. [ ] **Protect AI cost.** Daily per-user quota (extend `usage_today`), request-size caps, cache identical JD analysis by hash, queue heavy jobs instead of running inline.
+5. [ ] **Move heavy work off the request path.** LaTeX compile, scraping and tailoring go to a background worker queue with a status endpoint; the API answers fast.
+6. [ ] **Run more than one worker.** `uvicorn --workers N` sized from the stress test; keep session state in Supabase/Redis, not process memory (`get_session_data/set_session_data` must not be per-process).
+7. [ ] **Scale the host.** A free Space sleeps and has one small CPU. Move to an upgraded Space or to the Oracle VM already described in `deploy/` (`jobfinder.service`) behind Cloudflare; run 2+ instances with a load balancer and health checks.
+8. [ ] **Keep Supabase healthy.** Connection pooling, indexes on lookups, row-level security (`docs/supabase_rls.sql`), watch the plan limits.
+9. [ ] **Protect against bad traffic.** Cloudflare bot and DDoS rules, block non-HTTP-public targets in scrape (`is_public_http_url`), body-size limits.
+10. [ ] **Alerts and status.** Uptime monitor on `/healthz` and `/privacy.html`, alert on error rate and 429 rate, a status page. Cold-start / Space-down warning (the privacy-link failure came from downtime).
+11. [ ] **Graceful degradation.** When the backend is busy return a clear "try again" message; the extension and app retry with backoff and keep working offline where they can (desktop app already local-first).
+12. [ ] Owner: pick the budget and the host (upgraded Space vs VM), and own the Cloudflare account.
+
+## 6b-docs. Documents and packs (Agent)
+- [x] **6b.1 Pack comparison.** Documents, "Compare to master": tailored CV against the master, changed / moved / new / dropped bullets marked before sign-off (`Api.compare_pack_cv`, `pack_extras.compare_cv`).
+- [x] **6b.2 Cover-letter variants.** "Write 3 tones" on the Cover Letter tab; each goes through `validate_letter` and the generator's confirmed-facts profile; "Use this one" is refused if it holds a number the profile and posting lack (`Api.generate_letter_variants`, `choose_letter_variant`).
+- [x] **6b.3 Interview prep.** "Interview prep" tab: questions from `jd_analyzer` requirements and the Evidence check; notes are CV lines or confirmed sentences copied as written, gaps carry "do not claim it" (`Api.interview_prep`).
+- [x] **6b.4 Calendar export.** `Api.export_calendar` writes `~/Downloads/job-finder-calendar.ics` with closing dates (Review rows) and interview slots saved with `Api.set_interview_slot`.
+- Not verified in a browser: the dev preview pane stalled on a policy check this session; `app.js` and `mock-api.js` pass `node --check` only.
+
+## 6e. Scan health (Agent)
 - [x] Warn when the Gemini key is dead or missing: banner on Search and Review, and Keyword rows say why (`scored_reason`). A rejected key is shared with the panel through `data/scan_health.json` (`backend/services/scan_health.py`).
 - [x] Pre-scan check (`Api.preflight`): Gemini key, LinkedIn cool-down, Chrome sign-ins, tab limit, free disk. Shown on Search before Run; blocks nothing.
 - [x] LinkedIn 429 cool-down countdown on the Run page (read from the shared cool-down in `job_searcher`).

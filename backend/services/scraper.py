@@ -314,6 +314,9 @@ async def scrape_job_description(url: str, browser=None, on_log=None) -> dict:
                 canonical_web_url = f"https://{tenant}.{instance}.myworkdayjobs.com/en-US/{actual_site}{ext_path}"
                 async with httpx.AsyncClient(timeout=6.0) as client:
                     resp = await client.get(cxs_url)
+                    if resp.status_code == 429:  # rate limited: wait once, politely; no other workaround
+                        await asyncio.sleep(3)
+                        resp = await client.get(cxs_url)
                     if resp.status_code == 200:
                         data = resp.json()
                         job_info = data.get("jobPostingInfo", {})

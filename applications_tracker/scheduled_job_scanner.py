@@ -1298,6 +1298,12 @@ async def run_scan(
         lv = job.get("_level") or job_level.classify(job.get("title") or "", "" if stub else (job.get("description") or ""))
         ms, xs = job.get("matched_skills") or [], job.get("missing_skills") or []
         knockout = job.get("knockout")
+        if not stub:
+            try:
+                from services import job_terms
+                job_terms.enrich_job(job)
+            except Exception:
+                pass
         note = ("ATS is an estimate from the listing (full JD not retrieved)" if stub
                 else ("Scored by the keyword engine" + (f" ({job.get('scoring_reason') or 'AI scoring unavailable'})" if ai_score else "")
                       if job.get("scoring") == "Keyword" else ""))
@@ -1314,7 +1320,7 @@ async def run_scan(
             "matched_skills": ", ".join(ms) if isinstance(ms, list) else ms,
             "missing_skills": ", ".join(xs) if isinstance(xs, list) else xs,
             "uk_sponsor": job.get("_uk_sponsor"), "seniority": job.get("seniority"), "salary": job.get("salary"),
-            "role_level": lv.tag, "years_exp": lv.years_label, "match": job.get("_tier") or "",
+            "sponsorship": job.get("sponsorship"), "role_level": lv.tag, "years_exp": lv.years_label, "match": job.get("_tier") or "",
             "job_url": job.get("url") or job.get("apply_url"), "status": "Skipped" if knockout else "New",
             "scored_by": job.get("scoring") or ("Listing estimate" if stub else "Keyword"),
             "fit_summary": job.get("fit_summary") or "", "notes": note,

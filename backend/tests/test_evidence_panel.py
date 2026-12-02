@@ -121,3 +121,13 @@ def test_extension_popup_has_the_i_have_this_flow():
     js = (ROOT / "extension" / "popup.js").read_text(encoding="utf-8")
     assert "confirmSkill" in js and "ev-have" in js and "/confirm_experience" in js
     assert "confirmed_experience" in js and "at least 20 characters" in js
+
+
+def test_popup_still_scans_a_tab_whose_url_is_hidden():
+    """Without the tabs permission Chrome hides tab.url; the popup must still ask the tab's content script (regression: 'No job posting detected')."""
+    from pathlib import Path
+    src = (Path(__file__).resolve().parents[2] / "extension" / "popup.js").read_text(encoding="utf-8")
+    start = src.index("function getActiveTab")
+    body = src[start:start + 900]
+    assert "tabs[0].url" not in body and "tabs[0].id" in body
+    assert "tabUrl && isRestrictedUrl(tabUrl)" in src

@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any, Dict, List
 
-from services import fit_scorer, job_level
+from services import fit_scorer, job_level, job_terms
 from services import closing_date as closing_date_utils
 from services.excel_tracker import ExcelTracker, record_from_payload
 from utils.url_safety import is_public_http_url
@@ -12,6 +12,11 @@ from utils.url_safety import is_public_http_url
 MAX_LINKS = 20
 _BAD_TITLES = ("indeed job", "job posting", "unavailable", "not found", "just a moment", "target job",
                "cloudflare verification error")
+
+
+def _fail(url: str, reason: str, error: str, retry: bool) -> Dict[str, Any]:
+    """reason: invalid_link | timeout | unreachable | blocked | rate_limited | no_description. retry: worth trying again."""
+    return {"url": url, "status": "error", "reason": reason, "error": error, "retry": retry}
 
 
 def split_links(text: str) -> List[str]:
@@ -56,16 +61,20 @@ async def add_job_from_url(url: str, tracker: ExcelTracker, candidate: dict) -> 
     url = (url or "").strip()
     ok, why = is_public_http_url(url)
     if not ok:
-        return {"url": url, "status": "error", "error": f"Not a usable link: {why}"}
+        return _fail(url, "invalid_link", f"Not a usable link: {why}", False)
     try:
         live = await _scrape(url)
+    except asyncio.TimeoutError:
+        return _fail(url, "timeout", "The page took too long to load. Try again.", True)
     except Exception as e:  # noqa: BLE001
-        return {"url": url, "status": "error", "error": f"Could not open the page ({type(e).__name__})"}
+        return _fail(url, "unreachable", f"Could not open the page ({type(e).__name__}). Check the link and your connection.", True)
     if not isinstance(live, dict) or live.get("is_bot_blocked"):
-        return {"url": url, "status": "error", "error": "The site blocked the read. Open it in Chrome and add the job by hand."}
+        return _fail(url, "blocked", "The site blocked the read. Open it in Chrome and add the job by hand.", False)
     jd = (live.get("description") or "").strip()
+    if "myworkdayjobs.com" in url and (len(jd) < 300 or (live.get("title") or "").strip().lower() in ("careers", "job posting")):
+        return _fail(url, "rate_limited", "Workday is limiting requests right now, or the posting has closed. Try again in a few minutes.", True)
     if len(jd) < 100:
-        return {"url": url, "status": "error", "error": "No job description found at that link"}
+        return _fail(url, "no_description", "No job description found at that link. It may be closed, or needs a sign-in.", False)
     title = (live.get("title") or "").strip()
     company = (live.get("company") or "").strip()
     job: Dict[str, Any] = {
@@ -77,6 +86,7 @@ async def add_job_from_url(url: str, tracker: ExcelTracker, candidate: dict) -> 
     bucket = lv.bucket if lv.bucket in ("intern", "graduate") else None
     if not await fit_scorer.score_job(job, candidate, bucket):
         _keyword_score(job, candidate)
+    job_terms.enrich_job(job)
     cd = closing_date_utils.from_job(job)
     if not cd and job.get("llm_closing_date"):
         cd = closing_date_utils.parse_date(job["llm_closing_date"])
@@ -88,7 +98,7 @@ async def add_job_from_url(url: str, tracker: ExcelTracker, candidate: dict) -> 
         "role_fit": job.get("role_fit_score"),
         "matched_skills": ", ".join(ms) if isinstance(ms, list) else ms,
         "missing_skills": ", ".join(xs) if isinstance(xs, list) else xs,
-        "role_level": lv.tag, "years_exp": lv.years_label, "job_url": url,
+        "salary": job.get("salary"), "sponsorship": job.get("sponsorship"), "role_level": lv.tag, "years_exp": lv.years_label, "job_url": url,
         "status": "Skipped" if job.get("knockout") else "New",
         "scored_by": job.get("scoring") or "Keyword", "fit_summary": job.get("fit_summary") or "",
         "notes": f"Knockout: {job['knockout']}" if job.get("knockout") else "Added from a pasted link",
