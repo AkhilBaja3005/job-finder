@@ -214,6 +214,7 @@
         (n > 0 ? '<span class="count num">' + n + "</span>" : "") + "</button>";
     }).join("");
     const i = S.info, c = i && i.cloud;
+    const sw = $("#profile-sw"); if (sw) sw.innerHTML = profileSwitcherHtml();
     const cloud = !c ? ["", "Checking…"] : c.connected ? ["good", "Synced with job-finder.space"] : ["warn", "job-finder.space unreachable"];
     $("#conn").innerHTML = '<div class="row"><span class="dot ' + cloud[0] + '"></span>' + esc(cloud[1]) + "</div>" +
       '<div class="row"><span class="dot ' + (S.run.running ? "good pulse" : "") + '"></span>' + (S.run.running ? "Running" : "Idle") + "</div>" +
@@ -349,7 +350,40 @@
       '<div style="padding:0 16px 14px;display:flex;gap:8px"><button class="btn primary" data-act="edit-about">Answer the questions</button><button class="btn" data-open="profile">Edit profile</button><button class="btn" data-act="import-profile">Import profile.json…</button></div></section>';
   }
 
+  /* ── Job profiles: switcher in the sidebar, editor in Settings ───────────── */
+  async function loadProfiles() {
+    const r = await call("list_profiles");
+    if (r && r.ok) { S.profiles = r.profiles || []; S.activeProfile = r.active || "default"; renderShell(); if (S.view === "settings") renderSettings(); }
+  }
+  function profileSwitcherHtml() {
+    if (!S.profiles || S.profiles.length < 2) return "";
+    return '<div class="row"><select class="input" id="profile-switch" aria-label="Job profile" style="width:100%">' +
+      S.profiles.map((p) => '<option value="' + esc(p.id) + '"' + (p.id === S.activeProfile ? " selected" : "") + ">" + esc(p.name) + "</option>").join("") + "</select></div>";
+  }
+  function profilesRowHtml() {
+    const ps = S.profiles || [], cur = ps.find((p) => p.id === S.activeProfile) || { name: "Default" };
+    return '<div class="setting"><div class="info"><div class="t">Job profiles</div><div class="d">One setup per kind of role, for example AI or data: its own role names, headline, master CV file and saved searches. Switching hides the other profile\'s searches; nothing is deleted. Active: <strong>' + esc(cur.name) + '</strong>.</div></div>' +
+      '<div class="ctl" id="c-profiles"><button class="btn" data-act="edit-profile">Edit this profile…</button><button class="btn" data-act="new-profile">Add profile…</button></div></div>';
+  }
+  function profileFormHtml(p) {
+    const f = (id, label, val, ph) => '<input class="input" id="pf-' + id + '" value="' + esc(val || "") + '" placeholder="' + esc(ph) + '" aria-label="' + label + '" style="min-width:220px">';
+    return '<span class="keybox" style="flex-wrap:wrap">' + (p && p.id ? "" : f("name", "Profile name", "", "Name, e.g. Data roles")) +
+      f("roles", "Target role names", (p && p.roles || []).join(", "), "Roles, comma separated") +
+      f("headline", "Preferred headline", p && p.headline, "Headline (optional, your own words)") +
+      f("resume", "Master CV file path", p && p.resume_path, "Master CV path (blank keeps the current one)") +
+      '<input type="hidden" id="pf-id" value="' + esc((p && p.id) || "") + '"><button class="btn primary" data-act="save-profile">Save</button><button class="btn" data-act="cancel-profile">Cancel</button></span>';
+  }
+
+  async function switchProfile(id) {
+    const r = await call("switch_profile", id);
+    if (!r || !r.ok) { toast((r && r.error) || "Could not switch.", "bad"); return; }
+    S.profiles = r.profiles; S.activeProfile = r.active; S.form.search = ""; S.form.topic = ""; S.form.topics = [];
+    toast("Switched to " + ((S.profiles.find((p) => p.id === r.active) || {}).name || "profile") + "."); renderShell();
+    await Promise.all([loadSearches(), refreshInfo()]); if (S.view === "settings") renderSettings();
+  }
+
   async function loadSearches() {
+    loadProfiles();
     const r = await call("list_searches");
     if (r && r.ok) {
       S.searches = r.searches || [];
@@ -1353,6 +1387,7 @@
           (cl.connected ? badge("Connected", "good") : badge("Unreachable", "warn")) + '<button class="btn" data-act="sync-cloud">' + icon("refresh") + 'Sync now</button><button class="btn" data-act="disconnect-sync">Sign out</button><button class="btn danger" data-act="delete-account">Delete account…</button>', "c-sync") +
         row("Reply detection", mb.configured ? "Reads the last 30 days of " + esc(mb.user) + " for replies from employers and marks them (reply, interview, rejected, offer). Read only: nothing is sent, deleted or marked read." : "Optional. Connect a mailbox with an app password and replies from employers are marked for you. Automated 'we got your application' mails are ignored.",
           badge("Beta", "accent") + (mb.configured ? '<button class="btn" data-act="check-replies">' + icon("refresh") + 'Check now</button><button class="btn" data-act="disconnect-mailbox">Disconnect</button>' : '<button class="btn" data-act="add-mailbox">Connect…</button>'), "c-mailbox") +
+        profilesRowHtml() +
         row("Daily run", S.sched && S.sched.enabled ? "Runs every day at " + String(S.sched.hour).padStart(2, "0") + ":" + String(S.sched.minute).padStart(2, "0") + (S.sched.real ? ", applying for real." : " as a practice run (nothing is submitted).") + " If a mailbox is connected it also reads it for replies. The Mac must be awake; the app does not need to be open." : "Runs a search every day at a time you choose, without opening the app, and reads your connected mailbox for replies. Starts as a practice run.",
           '<input class="input" id="sched-time" type="time" value="' + (S.sched && S.sched.enabled ? String(S.sched.hour).padStart(2, "0") + ":" + String(S.sched.minute).padStart(2, "0") : "08:00") + '" style="width:110px" aria-label="Daily run time">' +
           (S.sched && S.sched.enabled ? '<button class="btn" data-act="sched-on">Change time</button><button class="btn" data-act="sched-off">Turn off</button>' : '<button class="btn primary" data-act="sched-on">Turn on</button>')) +
@@ -1459,6 +1494,7 @@
       call("set_status", url, v).then(async (r) => { if (r && r.ok) { toast("Status updated."); await loadApps(true); await refreshInfo(); } else toast((r && r.error) || "Could not update.", "bad"); });
       return;
     }
+    if (t.id === "profile-switch") { switchProfile(t.value); return; }
     if (t.id === "rev-platform") { S.review.platform = t.value; S.review.cursor = -1; saveReviewPrefs(); renderReviewBody(); return; }
     if (t.id === "rev-terms") { S.review.terms = t.value; renderReviewBody(); return; }
     if (t.id === "rev-search") { S.review.search = t.value; S.review.selected.clear(); S.review.dropped = null; loadReview(); loadDropped(); return; }
@@ -1831,7 +1867,15 @@
         }
         return;
       }
-      case "cancel-key": return renderSettings();
+      case "cancel-key": case "cancel-profile": return renderSettings();
+      case "edit-profile": case "new-profile": { const ctl = $("#c-profiles"); if (!ctl) return; ctl.innerHTML = profileFormHtml(d.act === "edit-profile" ? (S.profiles || []).find((p) => p.id === S.activeProfile) : null); const first = ctl.querySelector("input"); if (first) first.focus(); return; }
+      case "save-profile": {
+        const v = (id) => (($("#pf-" + id) || {}).value || "").trim(), form = { id: v("id"), roles: v("roles"), headline: v("headline") };
+        if (!form.id) form.name = v("name"); if (v("resume")) form.resume_path = v("resume");
+        const r = await call("save_profile", form);
+        if (r && r.ok) { toast("Profile saved."); S.profiles = r.profiles; S.activeProfile = r.active; if (!form.id) { await switchProfile(r.profile.id); } else { renderShell(); renderSettings(); } }
+        else toast((r && r.error) || "Could not save.", "bad"); return;
+      }
       case "edit-watchlist": { const ctl = $("#c-watch"); if (!ctl) return; ctl.innerHTML = '<span class="keybox"><textarea class="input" id="wl-text" rows="3" placeholder="One company per line" spellcheck="false" aria-label="Watched companies">' + esc(((S.info || {}).watchlist || []).join("\n")) + '</textarea><button class="btn primary" data-act="save-watchlist">Save</button><button class="btn" data-act="cancel-key">Cancel</button></span>'; $("#wl-text").focus(); return; }
       case "save-watchlist": { const r = await call("save_watchlist", ($("#wl-text") || {}).value || ""); if (r && r.ok) { toast(r.companies.length ? "Watching " + plural(r.companies.length, "company") + "." : "Watchlist cleared."); await refreshInfo(); renderSettings(); } return; }
       case "edit-portal-pw": { const ctl = $("#c-portal-pw"); if (!ctl) return; ctl.innerHTML = '<span class="keybox"><input class="input" type="password" id="ki-portal-pw" placeholder="Portal sign-up password" autocomplete="off" spellcheck="false" aria-label="Portal sign-up password"><button class="btn primary" data-act="save-portal-pw">Save</button><button class="btn" data-act="cancel-key">Cancel</button></span>'; $("#ki-portal-pw").focus(); return; }

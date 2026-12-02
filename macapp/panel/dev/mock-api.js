@@ -35,6 +35,7 @@
     { name: "cyber-grad", topic: "cyber security", level: "graduate", location: "Manchester, UK", jobs: 19, updated: "2026-11-26" },
     { name: "ml-all", topic: "machine learning", level: "all", location: "London", jobs: 31, updated: "2026-11-25" },
   ];
+  let mockProfiles = [{ id: "default", name: "Default", roles: ["ML Engineer"], headline: "", resume_path: "" }], mockProfActive = "default";
   let mockWatchlist = ["DeepMind", "Monzo"];
   let currentSearch = searches.length ? searches[0].name : "";
 
@@ -213,6 +214,23 @@ Applied AI/ML engineer with 3+ years of experience building production GenAI and
         { title: "Data Intern", company: "OldCo", source: "LinkedIn", stage: "closed", why: "closing date 2026-11-01 has passed", reason: "closed" },
       ];
       return { ok: true, counts: { level: 1, off_topic: 1, duplicate: 1, closed: 1 }, labels: { level: "Wrong level", off_topic: "Off topic", duplicate: "Duplicate", closed: "Closed", other: "Other" }, dropped, saved: "2026-12-01 10:00:00" };
+    },
+    list_profiles: async () => ({ ok: true, active: mockProfActive, profiles: mockProfiles.slice() }),
+    save_profile: async (f) => {
+      let p = f.id && mockProfiles.find((x) => x.id === f.id);
+      if (f.id && !p) return { ok: false, error: "No profile '" + f.id + "'." };
+      if (!p) {
+        if (!(f.name || "").trim()) return { ok: false, error: "Give the profile a name." };
+        p = { id: f.name.toLowerCase().replace(/[^a-z0-9]+/g, "-"), name: f.name, roles: [], headline: "", resume_path: "" }; mockProfiles.push(p);
+      }
+      if ("roles" in f) p.roles = String(f.roles).split(",").map((x) => x.trim()).filter(Boolean);
+      if ("headline" in f) p.headline = f.headline;
+      if (f.resume_path) p.resume_path = f.resume_path;
+      return { ok: true, profile: p, active: mockProfActive, profiles: mockProfiles.slice() };
+    },
+    switch_profile: async (id) => {
+      if (!mockProfiles.find((x) => x.id === id)) return { ok: false, error: "No profile '" + id + "'." };
+      mockProfActive = id; return { ok: true, active: id, profiles: mockProfiles.slice() };
     },
     list_searches: async () => ({ ok: true, current: currentSearch, searches: searches.slice() }),
     export_jobs: async () => ({ ok: true, path: "~/Downloads/job-finder-review.csv", count: 12 }),

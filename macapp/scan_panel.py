@@ -283,6 +283,85 @@ def write_env_value(ws: Path, key: str, value: str) -> None:
     os.chmod(path, 0o600)
 
 
+# ── job profiles (docs/handoff/JOB_PROFILES_DESIGN.md) ──────────────────────────
+def _profile_candidate(ws: Path) -> Dict[str, Any]:
+    try:
+        return json.loads(profile_path(ws).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def profiles_list(ws: Path) -> Dict[str, Any]:
+    try:
+        with _workspace_root(ws):
+            from services import profiles
+            data = profiles.load()
+        return {"ok": True, "active": data["active"], "profiles": data["profiles"]}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)[:200]}
+
+
+def profiles_save(ws: Path, form: Dict[str, Any]) -> Dict[str, Any]:
+    try:
+        form = dict(form or {})
+        path = str(form.get("resume_path") or "").strip()
+        if path and not Path(path).expanduser().is_file():
+            return {"ok": False, "error": "That resume file does not exist."}
+        with _workspace_root(ws):
+            from services import profiles
+            saved = profiles.save(form)
+            if saved["id"] == profiles.active_id():                 # editing the active profile applies at once
+                _apply_profile(ws, saved, None)
+        return {"ok": True, "profile": saved, **profiles_list(ws)}
+    except (ValueError, KeyError) as exc:
+        return {"ok": False, "error": str(exc.args[0] if exc.args else exc)}
+
+
+def profiles_switch(ws: Path, profile_id: str) -> Dict[str, Any]:
+    try:
+        cand = _profile_candidate(ws)
+        prefs = cand.get("search_preferences") or {}
+        with _workspace_root(ws):
+            from services import profiles
+            old, new = profiles.switch(str(profile_id or ""), read_env(ws).get("MASTER_RESUME_PATH", ""), _split(prefs.get("target_roles")))
+            _apply_profile(ws, new, old)
+        return {"ok": True, **profiles_list(ws)}
+    except KeyError as exc:
+        return {"ok": False, "error": str(exc.args[0] if exc.args else exc)}
+
+
+def _apply_profile(ws: Path, new: Dict[str, Any], old: Optional[Dict[str, Any]]) -> None:
+    """Point the CV file, target roles and approved headline at `new`. Empty fields leave the current value alone."""
+    if new.get("resume_path"):
+        write_env_value(ws, "MASTER_RESUME_PATH", new["resume_path"])
+    path = profile_path(ws)
+    data = _profile_candidate(ws)
+    if not data:
+        return
+    if new.get("roles"):
+        data.setdefault("search_preferences", {})["target_roles"] = list(new["roles"])
+    cand = data.setdefault("candidate", {})
+    heads = [h for h in (cand.get("approved_headlines") or []) if h != (old or {}).get("headline")]
+    if new.get("headline") and new["headline"] not in heads:
+        heads.append(new["headline"])               # the owner's own typed words, same list cv_tailor already trusts
+    if heads or "approved_headlines" in cand:
+        cand["approved_headlines"] = heads
+    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+
+@contextlib.contextmanager
+def _workspace_root(ws: Path):
+    prev = os.environ.get("JOB_FINDER_ROOT")
+    os.environ["JOB_FINDER_ROOT"] = str(ws)
+    try:
+        yield
+    finally:
+        if prev is None:
+            os.environ.pop("JOB_FINDER_ROOT", None)
+        else:
+            os.environ["JOB_FINDER_ROOT"] = prev
+
+
 def key_status(ws: Path) -> Dict[str, Dict[str, Any]]:
     env = read_env(ws)
     status = {}
@@ -1975,8 +2054,11 @@ class Api:
             from services import searches
             cur = searches.current_name() or ""
             items = []
+            from services import profiles
             for s in searches.list_searches():
                 meta = s.meta or {}
+                if not profiles.owns(meta, s.is_main):
+                    continue                          # another job profile's search: hidden, never deleted
                 c = searches.counts(s)
                 topics = meta.get("topics")
                 topic = meta.get("topic") or (", ".join(topics) if isinstance(topics, list) else str(topics or ""))
@@ -1989,6 +2071,15 @@ class Api:
                     "updated": str(meta.get("updated") or meta.get("created") or "")[:10],
                 })
             return {"ok": True, "current": cur or (items[0]["name"] if items else ""), "searches": items}
+
+    def list_profiles(self) -> Dict[str, Any]:
+        return profiles_list(workspace_dir())
+
+    def save_profile(self, form: Dict[str, Any]) -> Dict[str, Any]:
+        return profiles_save(workspace_dir(), form)
+
+    def switch_profile(self, profile_id: str) -> Dict[str, Any]:
+        return profiles_switch(workspace_dir(), profile_id)
 
     def open_scan_browser(self, site: str = "linkedin") -> Dict[str, Any]:
         """Open LinkedIn, Google or Indeed's sign-in page in the scan browser, so you can sign in once and keep it."""

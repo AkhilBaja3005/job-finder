@@ -151,6 +151,19 @@ def get(ref: str) -> Search:
     raise KeyError(f"'{ref}' matches several searches: {', '.join(hits)}. Be more specific.")
 
 
+def _active_profile() -> str:
+    """Id of the active job profile when it is not Default (Default searches stay untagged, as before)."""
+    try:
+        from . import profiles
+    except ImportError:  # pragma: no cover
+        import profiles
+    try:
+        pid = profiles.active_id()
+    except Exception:
+        return ""
+    return "" if pid == profiles.DEFAULT_ID else pid
+
+
 def get_or_create(name: str, **meta: Any) -> Tuple[Search, bool]:
     """(search, created). Creates the folder and search.json for a new name; an existing one is returned untouched."""
     name = slug(name, 60) if name != MAIN else MAIN
@@ -158,6 +171,9 @@ def get_or_create(name: str, **meta: Any) -> Tuple[Search, bool]:
     created = not s.exists
     if created and not s.is_main:
         os.makedirs(s.folder, exist_ok=True)
+        pid = _active_profile()
+        if pid and "profile" not in meta:
+            meta["profile"] = pid                      # searches made under a non-default job profile belong to it
         save_meta(s, created=datetime.now().isoformat(timespec="seconds"), scans=0, **meta)
     else:
         s.meta = _load_meta(s)
