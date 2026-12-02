@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Application status | Job Finder</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f6f7f9; --card:#fff; --text:#14181f; --dim:#5b6573; --line:#e3e6eb; --accent:#2563eb; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0e1116; --card:#171b22; --text:#e8ebf0; --dim:#9aa4b2; --line:#272d37; --accent:#6aa0ff; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.4 system-ui,-apple-system,Segoe UI,sans-serif; background:var(--bg); color:var(--text); }
+  header { padding:18px 16px 8px; } h1 { margin:0; font-size:20px; } .sub { color:var(--dim); font-size:13px; margin-top:2px; }
+  main { padding:8px 12px 40px; max-width:640px; margin:0 auto; }
+  .chips { display:flex; gap:8px; overflow-x:auto; padding:6px 4px 10px; }
+  .chip { flex:none; padding:6px 12px; border-radius:999px; border:1px solid var(--line); background:var(--card); font-size:13px; color:var(--text); }
+  .chip[aria-pressed="true"] { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 14px; margin:8px 0; }
+  .role { font-weight:600; } .co { color:var(--dim); font-size:14px; } .meta { display:flex; justify-content:space-between; gap:8px; margin-top:6px; font-size:13px; color:var(--dim); }
+  .badge { padding:2px 8px; border-radius:999px; background:var(--line); color:var(--text); font-size:12px; }
+  .msg { padding:14px; border-radius:12px; background:var(--card); border:1px solid var(--line); margin:12px 0; }
+  .msg.busy { border-color:#c2410c; } input { width:100%; padding:10px; font-size:16px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--text); }
+  button.go { margin-top:8px; padding:10px 14px; font-size:15px; border-radius:8px; border:0; background:var(--accent); color:#fff; }
+</style>
+</head>
+<body>
+<header><h1>Your applications</h1><div class="sub" id="sub">Read only. Changes are made in the app.</div></header>
+<main>
+  <div id="signin" class="msg" hidden>
+    <label for="code">Sign in on the website first, or paste your sync code:</label>
+    <input id="code" autocomplete="off" autocapitalize="characters" placeholder="Sync code">
+    <button class="go" id="go" type="button">Show my applications</button>
+  </div>
+  <div class="chips" id="chips" role="group" aria-label="Filter by status" hidden></div>
+  <div id="list" aria-live="polite"></div>
+  <div id="note" class="msg" hidden></div>
+</main>
+<script>
+(function () {
+  var DELAYS = [1000, 2500, 6000];
+  var rows = [], filter = "all";
+  function $(id) { return document.getElementById(id); }
+  function token() { return localStorage.getItem("auth_token") || sessionStorage.getItem("status_code") || ""; }
+  function note(text, busy) { var n = $("note"); n.textContent = text; n.hidden = !text; n.className = "msg" + (busy ? " busy" : ""); }
+
+  // Retry 429/503 with backoff, then say the server is busy (same rule as the app and the extension).
+  async function get(path) {
+    var res;
+    for (var i = 0; i <= DELAYS.length; i++) {
+      res = await fetch(path, { headers: { Authorization: "Bearer " + token() } });
+      if (res.status !== 429 && res.status !== 503) return res;
+      if (i < DELAYS.length) { note("The server is busy, retrying (" + (i + 1) + " of " + DELAYS.length + ")...", true); await new Promise(function (r) { setTimeout(r, DELAYS[i]); }); }
+    }
+    return res;
+  }
+
+  function label(s) { s = String(s || "saved"); return s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, " "); }
+  function render() {
+    var chips = $("chips"), counts = {};
+    rows.forEach(function (r) { var k = String(r.status || "saved").toLowerCase(); counts[k] = (counts[k] || 0) + 1; });
+    chips.replaceChildren();
+    ["all"].concat(Object.keys(counts).sort()).forEach(function (k) {
+      var b = document.createElement("button");
+      b.type = "button"; b.className = "chip"; b.setAttribute("aria-pressed", String(filter === k));
+      b.textContent = (k === "all" ? "All" : label(k)) + " " + (k === "all" ? rows.length : counts[k]);
+      b.onclick = function () { filter = k; render(); };
+      chips.appendChild(b);
+    });
+    chips.hidden = !rows.length;
+    var list = $("list"); list.replaceChildren();
+    rows.filter(function (r) { return filter === "all" || String(r.status || "saved").toLowerCase() === filter; }).forEach(function (r) {
+      var c = document.createElement("div"); c.className = "card";
+      var role = document.createElement("div"); role.className = "role"; role.textContent = r.job_title || "Untitled role";
+      var co = document.createElement("div"); co.className = "co"; co.textContent = r.company || "";
+      var meta = document.createElement("div"); meta.className = "meta";
+      var st = document.createElement("span"); st.className = "badge"; st.textContent = label(r.status);
+      var when = document.createElement("span"); when.textContent = r.timestamp ? new Date(r.timestamp * 1000).toLocaleDateString() : "";
+      meta.append(st, when); c.append(role, co, meta); list.appendChild(c);
+    });
+    $("sub").textContent = rows.length ? rows.length + " applications. Read only." : "Read only. Changes are made in the app.";
+  }
+
+  async function load() {
+    $("signin").hidden = !!token() && !$("signin").dataset.retry;
+    if (!token()) { $("signin").hidden = false; return; }
+    note("");
+    try {
+      var res = await get("/applications");
+      if (res.status === 401 || res.status === 403) { sessionStorage.removeItem("status_code"); $("signin").hidden = false; note("That sign-in was not accepted. Sign in again or paste a sync code."); return; }
+      if (res.status === 429 || res.status === 503) { note("The server is busy right now. Please try again in a minute.", true); return; }
+      if (!res.ok) { note("Could not load your applications (" + res.status + ")."); return; }
+      rows = (await res.json()).applications || [];
+      note(rows.length ? "" : "No applications synced yet. Sync from the desktop app or the extension.");
+      render();
+    } catch (e) { note("Could not reach the server. Check your connection."); }
+  }
+  $("go").onclick = function () { var v = $("code").value.trim(); if (v) { sessionStorage.setItem("status_code", v); $("signin").dataset.retry = "1"; load(); } };
+  load();
+})();
+</script>
+</body>
+</html>

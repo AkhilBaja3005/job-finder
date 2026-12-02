@@ -139,6 +139,7 @@ from services import closing_date as closing_date_utils  # noqa: E402
 from services.role_spec import resolve_spec  # noqa: E402
 from services import fit_scorer  # noqa: E402
 from services import job_level  # noqa: E402
+from services import scan_health  # noqa: E402
 
 JOB_FINDER_ROOT = resolve_workspace_root()
 BACKEND_DIR = os.path.join(JOB_FINDER_ROOT, "backend")
@@ -1125,6 +1126,10 @@ async def run_scan(
                 counts["not_a_job"] += 1
                 drops.append(("community thread", job.get("title") or "", job.get("company") or "", src_of(job), "Reddit/HN lead, not a posting"))
                 continue
+            _cd = closing_date_utils.from_job(job)
+            if _cd and _cd < datetime.now().date():
+                drops.append(("closed", job.get("title") or "", job.get("company") or "", src_of(job), f"closing date {_cd.isoformat()} has passed"))
+                continue
             norm = normalize_job_url(url)
             if norm in elsewhere and norm not in existing:
                 counts["duplicate"] += 1
@@ -1207,10 +1212,12 @@ async def run_scan(
             print(f"[Expand] round {rnd}: {len(more)} more postings, {len(fresh) - before} new relevant ones ({time.perf_counter() - _t_round:.0f}s)")
     jobs = all_jobs
 
-    from collections import Counter as _Counter
-    _by_stage = _Counter(d[0] for d in drops)
-    _why = ", ".join(f"{n} {stage}" for stage, n in _by_stage.most_common())
+    _reasons = scan_health.count_reasons(scan_health.build_dropped(drops))
+    _why = scan_health.funnel_suffix(_reasons)
     print(f"[Scan] Funnel: {len(jobs)} discovered, {len(fresh)} kept, {len(jobs) - len(fresh)} dropped" + (f" ({_why})" if _why else ""))
+    _saved = None if dry_run else scan_health.save_dropped(os.path.dirname(os.path.abspath(tracker.path)), drops, {"discovered": len(jobs), "kept": len(fresh)})
+    if _saved:
+        print(f"[Scan] Dropped list saved: {_saved}")
 
     if dry_run:
         _print_dry_run(jobs, fresh, drops, spec, target_roles, location, timeframe, src_of)
@@ -1220,6 +1227,15 @@ async def run_scan(
     # required), AI fit analysis (intern + graduate only, to protect the LLM quota), then the closing date.
     # An experienced-level search is a search FOR those roles, so they get the AI fit score too; ai_limit still caps the LLM calls.
     searched_level_scored = bool(spec and spec.level == "experienced")
+    def _ai_state() -> dict:
+        try:
+            from services.job_searcher import gemini_health
+            return gemini_health()
+        except Exception:
+            return {"status": "ok"}
+    _gem = _ai_state()
+    if ai_score and _gem["status"] != "ok":
+        print(f"[Scan] Health: {_gem['reason']}")
     live_scored = 0
     ai_scored = 0
     ai_attempts = 0
@@ -1250,6 +1266,7 @@ async def run_scan(
                                 ai_scored += 1
                     if not job.get("scoring"):
                         job["scoring"] = "Keyword" if has_jd else "Listing estimate"
+                        job["scoring_reason"] = scan_health.keyword_reason(_ai_state(), has_jd, bool(wants_ai))
                     cd = closing_date_utils.from_job(job)
                     if not cd and job.get("llm_closing_date"):
                         cd = closing_date_utils.parse_date(job["llm_closing_date"])
@@ -1288,7 +1305,7 @@ async def run_scan(
             except Exception:
                 pass
         note = ("ATS is an estimate from the listing (full JD not retrieved)" if stub
-                else ("Scored by the keyword engine" + (" (AI scoring unavailable)" if ai_score else "")
+                else ("Scored by the keyword engine" + (f" ({job.get('scoring_reason') or 'AI scoring unavailable'})" if ai_score else "")
                       if job.get("scoring") == "Keyword" else ""))
         if knockout:
             note = f"Knockout: {knockout}"

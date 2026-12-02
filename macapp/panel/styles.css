@@ -447,6 +447,14 @@ li.cmp-moved { opacity: .85; }
 .stack.fill-page > .cols.fill > .card { min-height: 0; }
 @media (max-width: 1060px) { .stack.fill-page > .cols.fill { flex: none; min-height: 0; } }
 
+/* ── Scan health: banners, pre-scan check, funnel, dropped jobs ─────────────── */
+.banner { padding: 10px 14px; border-radius: var(--r-md); background: var(--accent-soft); font-size: 12.5px; }
+.banner.warn { background: var(--warn-soft); color: var(--text); } .banner.bad { background: rgba(220, 38, 38, 0.08); border: .5px solid rgba(220, 38, 38, 0.35); }
+.preflight { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 6px; font-size: 12.5px; }
+.preflight .pf .dot { display: inline-block; margin-right: 8px; background: var(--warn); } .preflight .pf.bad .dot { background: #dc2626; } .preflight .pf .dot.good { background: var(--good); }
+.funnel-line { margin: 8px 0; font-size: 12.5px; color: var(--text-2, var(--text)); }
+.why-kw { margin-top: 2px; font-size: 11px; color: var(--warn); }
+.dropped-card { border-bottom: .5px solid var(--border, rgba(128,128,128,.25)); font-size: 12.5px; }
 /* Applications: funnel, reminders, timeline */
 .fn { display: flex; gap: 10px; align-items: flex-end; height: 120px; margin: 10px 0 4px; }
 .fn-wk { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%; font-size: 11px; color: var(--text-2); }

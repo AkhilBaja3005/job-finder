@@ -51,13 +51,13 @@ Review page
 - [x] Platform column in Review (and in the search box). Not committed yet.
 - [x] Sortable columns (Fit, Closing, Platform, Company) and a Platform filter next to All / Pending / Approved.
 - [x] Closing-date alerts (done: "Nd left" badge in Review, sort by Closing; not done: home-summary line).
-- [ ] Show the reason a job was dropped (level, off-topic, duplicate, closed) next to the Funnel line, with a "show dropped" list.
+- [x] Show the reason a job was dropped (level, off-topic, duplicate, closed) next to the Funnel line, with a "show dropped" list.
 - [x] Bulk actions: approve by platform, approve by match (Core only), undo last bulk approve (Review > Bulk approve…; undo covers the last bulk approve only).
 - [x] Remember filter, sort and platform across restarts (selection is not kept).
 Scoring and keys
-- [ ] Warn in the UI when a Gemini key is dead or missing instead of silently scoring by keyword; label Keyword rows with the reason.
-- [ ] Pre-scan check panel: Chrome logins present, Gemini key live, LinkedIn cool-down status, tab limit, disk space.
-- [ ] Show the LinkedIn 429 cool-down countdown in the Run page.
+- [x] Warn in the UI when a Gemini key is dead or missing instead of silently scoring by keyword; label Keyword rows with the reason.
+- [x] Pre-scan check panel: Chrome logins present, Gemini key live, LinkedIn cool-down status, tab limit, disk space.
+- [x] Show the LinkedIn 429 cool-down countdown in the Run page.
 Apply and follow-up
 - [ ] Follow-up reminders at day 7 and day 14 after Apply, using reply detection; "snooze" and "mark replied".
 - [x] Interview prep from the pack: likely questions per job from `jd_analyzer` and the Evidence panel; answers use only confirmed facts.
@@ -73,8 +73,8 @@ Extension and website
 - [ ] Owner: re-run "Publish Chrome Extension" for 3.7.0 after the privacy-policy field is set to `https://www.job-finder.space/privacy.html` and the draft is saved.
 - [ ] "I have this" in the extension: test against the live backend.
 Quality and ops
-- [ ] Smoke test on the hosted container import path (`/app/backend`, no editable install) so PR 190-style crashes fail CI.
-- [ ] Uptime check on `/healthz` and the privacy page with an alert.
+- [x] Smoke test on the hosted container import path (`/app/backend`, no editable install) so PR 190-style crashes fail CI.
+- [x] Uptime check on `/healthz` and the privacy page with an alert.
 - [x] Log viewer in the app (Settings > Log files > View…, errors-only filter, scrubbed) and "Copy diagnostics".
 - [x] Accessibility pass on the panel: skip link, dialog focus trap and focus return, contrast tokens (WCAG AA, tested), table `scope`/`aria-sort`. Not done: a screen-reader run on a real Mac.
 - [ ] Windows pass for every panel change above.
@@ -95,21 +95,21 @@ Quality and ops
 - [x] Update notice with "what's new" from CHANGELOG (shown once after an update; `CHANGELOG.md` is bundled by `job_finder.spec`).
 - [x] Onboarding checklist: sign in, add CV, add Gemini key, test scan (Search page; hide button; test scan = a scan log exists).
 - [x] "Copy diagnostics" button: logs + version in one scrubbed file in Downloads, also copied (no telemetry).
-- [ ] Read-only mobile status page on the website.
+- [x] Read-only mobile status page on the website.
 
 ## 6d. Website traffic plan (Hosting: one Hugging Face Space container serves the React build and the FastAPI backend; Supabase for data)
 Implementation order, each step its own PR:
 1. [x] **Measure first** (done: `GET /metrics`; not done: the staging stress run). Add request-count, latency and error metrics to `/healthz` or `/metrics`; run `backend/stress_test.py` against a staging Space to find the real ceiling (requests/s, RAM, CPU).
-2. [ ] **Static files off the app.** Put the React build and `privacy.html` behind a CDN (Cloudflare in front of `www.job-finder.space`; long cache for hashed assets, short for `index.html`). The container then only serves API calls.
-3. [x] **Rate limits per IP** (done: heavy 20/min, general 240/min, `Retry-After`, env `JOB_FINDER_RATE_HEAVY`, `JOB_FINDER_RATE_GENERAL`, `JOB_FINDER_RATE_LIMIT=0`; not done: per-user, shared across workers) on every route; stricter on the costly ones (analyze_job, tailor, scrape, confirm_experience, contact form). Return 429 with `Retry-After`. Keep existing auth rate limit.
-4. [ ] **Protect AI cost.** Daily per-user quota (extend `usage_today`), request-size caps, cache identical JD analysis by hash, queue heavy jobs instead of running inline.
-5. [ ] **Move heavy work off the request path.** LaTeX compile, scraping and tailoring go to a background worker queue with a status endpoint; the API answers fast.
-6. [ ] **Run more than one worker.** `uvicorn --workers N` sized from the stress test; keep session state in Supabase/Redis, not process memory (`get_session_data/set_session_data` must not be per-process).
+2. [x] **Static files off the app.** Put the React build and `privacy.html` behind a CDN (Cloudflare in front of `www.job-finder.space`; long cache for hashed assets, short for `index.html`). The container then only serves API calls. (Done in repo: cache rules and notes in `docs/CLOUDFLARE.md`; Owner still has to apply them in the Cloudflare account.)
+3. [x] **Rate limits per IP and per user** (done: per-user token limit `JOB_FINDER_RATE_USER_HEAVY` / `_GENERAL`; heavy 20/min, general 240/min, `Retry-After`, env `JOB_FINDER_RATE_HEAVY`, `JOB_FINDER_RATE_GENERAL`, `JOB_FINDER_RATE_LIMIT=0`; not done: per-user, shared across workers) on every route; stricter on the costly ones (analyze_job, tailor, scrape, confirm_experience, contact form). Return 429 with `Retry-After`. Keep existing auth rate limit.
+4. [x] **Protect AI cost.** Daily per-user quota (extend `usage_today`), request-size caps, cache identical JD analysis by hash, queue heavy jobs instead of running inline. (Done: daily per-user quota `JOB_FINDER_DAILY_AI_QUOTA`, `GET /usage_today`, analysis cache keyed by the whole JD hash and shared between workers, heavy work queued; request-size caps are Cloudflare's, see `docs/CLOUDFLARE.md`.)
+5. [x] **Move heavy work off the request path.** LaTeX compile, scraping and tailoring go to a background worker queue with a status endpoint; the API answers fast. (Done: `POST /queue/compile_latex|scrape_job|tailor`, `GET /queue/status/{id}`; old endpoints unchanged.)
+6. [x] **Run more than one worker.** `uvicorn --workers N` sized from the stress test; keep session state in Supabase/Redis, not process memory (`get_session_data/set_session_data` must not be per-process). (Done: session state is in `services/shared_store` (SQLite file, or Redis with `REDIS_URL`); `UVICORN_WORKERS`, default 1. Not done: the per-IP rate limit and `/metrics` counters are still per process; the stress run decides N.)
 7. [ ] **Scale the host.** A free Space sleeps and has one small CPU. Move to an upgraded Space or to the Oracle VM already described in `deploy/` (`jobfinder.service`) behind Cloudflare; run 2+ instances with a load balancer and health checks.
-8. [ ] **Keep Supabase healthy.** Connection pooling, indexes on lookups, row-level security (`docs/supabase_rls.sql`), watch the plan limits.
-9. [ ] **Protect against bad traffic.** Cloudflare bot and DDoS rules, block non-HTTP-public targets in scrape (`is_public_http_url`), body-size limits.
-10. [ ] **Alerts and status.** Uptime monitor on `/healthz` and `/privacy.html`, alert on error rate and 429 rate, a status page. Cold-start / Space-down warning (the privacy-link failure came from downtime).
-11. [ ] **Graceful degradation.** When the backend is busy return a clear "try again" message; the extension and app retry with backoff and keep working offline where they can (desktop app already local-first).
+8. [x] **Keep Supabase healthy.** Connection pooling, indexes on lookups, row-level security (`docs/supabase_rls.sql`), watch the plan limits. (Done: indexes and pooling notes in `docs/supabase_scaling.sql`, not run; Owner runs them.)
+9. [x] **Protect against bad traffic.** Cloudflare bot and DDoS rules, block non-HTTP-public targets in scrape (`is_public_http_url`), body-size limits. (Rules written in `docs/CLOUDFLARE.md`; Owner applies them.)
+10. [x] **Alerts and status.** Uptime monitor on `/healthz` and `/privacy.html`, alert on error rate and 429 rate, a status page. Cold-start / Space-down warning (the privacy-link failure came from downtime). (Done: `.github/workflows/uptime.yml` checks `/health`, `/healthz`, `/privacy.html` and opens an issue; not done: error-rate / 429-rate alerts and a status page.)
+11. [x] **Graceful degradation.** When the backend is busy return a clear "try again" message; the extension and app retry with backoff and keep working offline where they can (desktop app already local-first). (Done: extension popup, website and desktop app retry 429/503 with backoff and say the server is busy.)
 12. [ ] Owner: pick the budget and the host (upgraded Space vs VM), and own the Cloudflare account.
 
 ## 6b-docs. Documents and packs (Agent)
@@ -118,6 +118,12 @@ Implementation order, each step its own PR:
 - [x] **6b.3 Interview prep.** "Interview prep" tab: questions from `jd_analyzer` requirements and the Evidence check; notes are CV lines or confirmed sentences copied as written, gaps carry "do not claim it" (`Api.interview_prep`).
 - [x] **6b.4 Calendar export.** `Api.export_calendar` writes `~/Downloads/job-finder-calendar.ics` with closing dates (Review rows) and interview slots saved with `Api.set_interview_slot`.
 - Not verified in a browser: the dev preview pane stalled on a policy check this session; `app.js` and `mock-api.js` pass `node --check` only.
+
+## 6e. Scan health (Agent)
+- [x] Warn when the Gemini key is dead or missing: banner on Search and Review, and Keyword rows say why (`scored_reason`). A rejected key is shared with the panel through `data/scan_health.json` (`backend/services/scan_health.py`).
+- [x] Pre-scan check (`Api.preflight`): Gemini key, LinkedIn cool-down, Chrome sign-ins, tab limit, free disk. Shown on Search before Run; blocks nothing.
+- [x] LinkedIn 429 cool-down countdown on the Run page (read from the shared cool-down in `job_searcher`).
+- [x] Why a job was dropped (wrong level, off topic, duplicate, closed): saved per search as `dropped_jobs.json`, counts in the Funnel line, "Show dropped" list in Review (`Api.list_dropped`).
 
 ## 7. Rules that must not be broken
 - No invented facts on any CV or cover letter. A skill the resume lacks reaches a CV only through `Api.confirm_experience` (the owner's own sentence).

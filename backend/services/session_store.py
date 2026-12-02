@@ -28,9 +28,31 @@ os.makedirs(UPLOAD_DIR, exist_ok=True)
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 os.makedirs(USER_DATA_DIR, exist_ok=True)
 
-# Central thread-safe in-memory session store
-_session_store: dict = {}
-_store_lock = threading.Lock()
+# Session state (the parsed resume and its LaTeX path per token) lives in the shared store (services/shared_store), not in
+# process memory, so several uvicorn workers see the same session. Tokens are hashed in the key.
+SESSION_NS = "session"
+SESSION_TTL = 7 * 86400
+
+
+def _session_key(key: str) -> str:
+    import hashlib
+    return hashlib.sha256(str(key).encode("utf-8")).hexdigest()[:32]
+
+
+def _session_get(key: str) -> Optional[dict]:
+    from services.shared_store import get_store
+    try:
+        return get_store().get(SESSION_NS, _session_key(key))
+    except Exception:
+        return None
+
+
+def _session_put(key: str, value: dict) -> None:
+    from services.shared_store import get_store
+    try:
+        get_store().set(SESSION_NS, _session_key(key), value, ttl=SESSION_TTL)
+    except Exception as exc:
+        print(f"[session_store] could not save session: {exc}")
 
 # Central LLM Client log queue
 LLMClientLogQueue: queue.Queue = queue.Queue()
@@ -171,10 +193,9 @@ def _drain_remaining_logs():
 
 def get_session_data(token: Optional[str]) -> dict:
     key = token or "guest"
-    with _store_lock:
-        data = _session_store.get(key)
-        if data and data.get("data") and (data["data"].get("education") or data["data"].get("name") or data["data"].get("skills")):
-            return data
+    data = _session_get(key)
+    if data and data.get("data") and (data["data"].get("education") or data["data"].get("name") or data["data"].get("skills")):
+        return data
 
     # Try fetching from Supabase if token exists and not a local test guest
     if token and not token.startswith("guest_") and not token.startswith("usr_"):
@@ -196,8 +217,7 @@ def get_session_data(token: Optional[str]) -> dict:
                             path = os.path.join(user_up_dir, f"{user_id}_master.tex")
                             with open(path, "w", encoding="utf-8") as f:
                                 f.write(master_latex)
-                        with _store_lock:
-                            _session_store[token] = {"data": resume_dict, "path": path}
+                        _session_put(token, {"data": resume_dict, "path": path})
                         return {"data": resume_dict, "path": path}
         except Exception as e:
             print(f"Failed to load resume from Supabase user session: {e}")
@@ -213,8 +233,7 @@ def get_session_data(token: Optional[str]) -> dict:
                 content = json.load(f)
                 d = content.get("data", {})
                 if d and (d.get("education") or d.get("skills") or d.get("name")):
-                    with _store_lock:
-                        _session_store[key] = {"data": d, "path": content.get("path", "")}
+                    _session_put(key, {"data": d, "path": content.get("path", "")})
                     return {"data": d, "path": content.get("path", "")}
     except Exception as ex:
         print(f"[get_session_data] Error searching state files: {ex}")
@@ -225,8 +244,7 @@ def get_session_data(token: Optional[str]) -> dict:
 
 def set_session_data(token: Optional[str], data: dict, path: str):
     key = token or "guest"
-    with _store_lock:
-        _session_store[key] = {"data": data, "path": path}
+    _session_put(key, {"data": data, "path": path})
 
     if token:
         master_latex = ""

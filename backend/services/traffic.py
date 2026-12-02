@@ -14,7 +14,7 @@ HEAVY_PREFIXES = (
     "/analyze_job", "/generate_", "/company_brief", "/answer_question", "/user/solve_field", "/user/generate_prompt_query",
     "/scrape_job", "/search_matching_jobs", "/compile_", "/render_html_resume", "/open_in_overleaf", "/open_original_in_overleaf",
     "/portals/scan", "/apply", "/jobs/find_recruiter", "/upload_resume", "/contact", "/send_", "/user/test_email",
-    "/user/apply_suggestion", "/user/update_master_from_tailored", "/user/confirm_experience", "/confirm_experience",
+    "/queue/compile", "/queue/scrape", "/queue/tailor", "/user/apply_suggestion", "/user/update_master_from_tailored", "/user/confirm_experience", "/confirm_experience",
 )
 # Never limited: health checks, the web app's own files.
 EXEMPT_PREFIXES = ("/healthz", "/health", "/metrics", "/assets", "/backend_assets", "/output", "/favicon")
@@ -54,10 +54,17 @@ class RateLimiter:
     def limits(self) -> Dict[str, int]:
         return {"heavy": _env_int("JOB_FINDER_RATE_HEAVY", 20), "general": _env_int("JOB_FINDER_RATE_GENERAL", 240)}
 
-    def check(self, client: str, kind: str, now: Optional[float] = None) -> Tuple[bool, int]:
+    def user_limits(self) -> Dict[str, int]:
+        """Per signed-in user (token), on top of the per-IP limit; shared by every device the user is signed in on."""
+        return {"heavy": _env_int("JOB_FINDER_RATE_USER_HEAVY", 40), "general": _env_int("JOB_FINDER_RATE_USER_GENERAL", 480)}
+
+    def check_user(self, user: str, kind: str, now: Optional[float] = None) -> Tuple[bool, int]:
+        return self.check("user:" + user, kind, now, limit=self.user_limits()[kind])
+
+    def check(self, client: str, kind: str, now: Optional[float] = None, limit: Optional[int] = None) -> Tuple[bool, int]:
         """(allowed, retry_after_seconds)."""
         now = time.monotonic() if now is None else now
-        limit = self.limits()[kind]
+        limit = self.limits()[kind] if limit is None else limit
         key = (client, kind)
         with self._lock:
             if len(self._hits) > MAX_TRACKED:
