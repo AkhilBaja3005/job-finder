@@ -1,7 +1,7 @@
 """Finds replies from employers in the user's mailbox and says how each application should be marked.
 
 Opt-in: it needs a mailbox address and an app password in the .env (REPLY_IMAP_USER, REPLY_IMAP_PASSWORD, and REPLY_IMAP_HOST,
-default imap.gmail.com). It only reads message headers and the first part of the text, never marks anything read, never
+default imap.gmail.com). It reads each message's sender, subject and text (the first 80 KB, HTML turned into text), never marks anything read, never
 sends or deletes mail, and only looks at the last few weeks. Automated "we received your application" mails are ignored.
 Matching is by company name, so it is a helper: the user can always change a status by hand."""
 from __future__ import annotations
@@ -72,12 +72,28 @@ def decode(value: Any) -> str:
     return "".join(parts)
 
 
-def plain_text(msg: email.message.Message, limit: int = 2000) -> str:
+def _html_to_text(html: str) -> str:
+    html = re.sub(r"(?is)<(script|style|head)\b.*?</\1>", " ", html)
+    html = re.sub(r"(?i)<br\s*/?>|</p>|</div>|</li>|</tr>", "\n", html)
+    text = re.sub(r"(?s)<[^>]+>", " ", html)
+    import html as _h
+    text = _h.unescape(text)
+    return re.sub(r"[ \t\r\f\v]+", " ", re.sub(r"\n\s*\n+", "\n", text)).strip()
+
+
+def plain_text(msg: email.message.Message, limit: int = 6000) -> str:
+    """The readable text of a message: its plain part, or the HTML part with the tags stripped (many employers send HTML only)."""
+    plain = html = ""
     for part in msg.walk() if msg.is_multipart() else [msg]:
-        if part.get_content_type() == "text/plain":
-            payload = part.get_payload(decode=True) or b""
-            return payload.decode(part.get_content_charset() or "utf-8", "replace")[:limit]
-    return ""
+        ctype = part.get_content_type()
+        if ctype not in ("text/plain", "text/html") or part.get_content_disposition() == "attachment":
+            continue
+        payload = (part.get_payload(decode=True) or b"").decode(part.get_content_charset() or "utf-8", "replace")
+        if ctype == "text/plain" and not plain:
+            plain = payload
+        elif ctype == "text/html" and not html:
+            html = payload
+    return (plain.strip() or _html_to_text(html))[:limit]
 
 
 def best_stage(current: str, found: Iterable[str]) -> Optional[str]:
@@ -94,7 +110,7 @@ def stage_of(status: str) -> str:
     return "applied"
 
 
-def fetch_messages(host: str, user: str, password: str, days: int = 30, limit: int = 300) -> List[Dict[str, str]]:
+def fetch_messages(host: str, user: str, password: str, days: int = 30, limit: int = 600) -> List[Dict[str, str]]:
     since = (datetime.now() - timedelta(days=days)).strftime("%d-%b-%Y")
     conn = imaplib.IMAP4_SSL(host, timeout=30)
     try:
@@ -104,7 +120,7 @@ def fetch_messages(host: str, user: str, password: str, days: int = 30, limit: i
         ids = (data[0] or b"").split()[-limit:]
         out = []
         for mid in ids:
-            _, parts = conn.fetch(mid, "(BODY.PEEK[]<0.6000>)")  # the first 6 KB only, without marking it read
+            _, parts = conn.fetch(mid, "(BODY.PEEK[]<0.80000>)")  # the first 80 KB (the whole text of any normal mail), without marking it read
             raw = next((p[1] for p in parts if isinstance(p, tuple)), b"")
             msg = email.message_from_bytes(raw)
             out.append({"from": decode(msg.get("From")), "subject": decode(msg.get("Subject")), "body": plain_text(msg)})

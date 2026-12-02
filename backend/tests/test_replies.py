@@ -81,3 +81,21 @@ def test_the_same_mail_is_listed_once_when_a_company_has_several_rows():
     messages = [msg("hr@isomorphiclabs.com", "Interview invitation", "We would like to schedule a call.")]
     got = r.find_updates(apps, messages)
     assert len(got) == 1 and got[0]["stage"] == "interview"
+
+
+def test_html_only_mail_is_read_as_text():
+    import email
+    from email.mime.text import MIMEText
+    m = MIMEText("<html><head><style>p{}</style></head><body><p>Hi Akhil,</p><p>We would like to <b>schedule a call</b> with you.</p></body></html>", "html")
+    text = r.plain_text(email.message_from_bytes(m.as_bytes()))
+    assert "schedule a call" in text and "<" not in text and "p{}" not in text
+    assert r.classify("Your application", text) == "interview"
+
+
+def test_plain_part_is_preferred_over_html():
+    import email
+    from email.mime.multipart import MIMEMultipart
+    from email.mime.text import MIMEText
+    m = MIMEMultipart("alternative")
+    m.attach(MIMEText("plain version", "plain")); m.attach(MIMEText("<p>html version</p>", "html"))
+    assert r.plain_text(email.message_from_bytes(m.as_bytes())) == "plain version"

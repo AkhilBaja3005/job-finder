@@ -1579,3 +1579,28 @@ def test_open_scan_browser_reports_a_missing_chrome(tmp_path, monkeypatch):
     monkeypatch.setattr(bua, "ensure_persistent_browser", boom)
     got = scan_panel.open_in_scan_browser(tmp_path, "google")
     assert got["ok"] is False and "Chrome" in got["error"]
+
+
+def test_daily_run_can_chain_several_commands_and_the_mail_check_is_one_of_them():
+    import plistlib
+    import scheduler
+    scan, apply_, mail = ["/App", "--cli", "scan"], ["/App", "--cli", "apply"], ["/App", "--check-replies"]
+    assert scheduler.commands(scan, apply_) == [scan, apply_]                # one extra command, as before
+    assert scheduler.commands(scan, [apply_, mail]) == [scan, apply_, mail]  # several
+    assert scheduler.commands(scan, None) == [scan]
+    from pathlib import Path
+    plist = plistlib.loads(scheduler.build_plist(8, 0, scan, Path("/ws"), Path("/ws/log"), None, [apply_, mail]))
+    line = plist["ProgramArguments"][2]
+    assert line.index("scan") < line.index("apply") < line.index("--check-replies") and line.count(";") == 2
+    script = scheduler.build_cmd_script(scan, Path("C:/ws"), Path("C:/ws/log"), {}, [apply_, mail])
+    assert script.count("2>&1") == 3
+    # the plain one-command plist is unchanged
+    assert plistlib.loads(scheduler.build_plist(8, 0, scan, Path("/ws"), Path("/ws/log")))["ProgramArguments"] == scan
+
+
+def test_app_has_a_check_replies_entry_and_the_daily_run_adds_it_when_a_mailbox_is_connected():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2] / "macapp"
+    assert '"--check-replies"' in (root / "job_finder_app.py").read_text(encoding="utf-8")
+    src = (root / "scan_panel.py").read_text(encoding="utf-8")
+    assert 'mailbox_status(ws)["configured"]' in src and '["--check-replies"]' in src

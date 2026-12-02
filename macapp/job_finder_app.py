@@ -240,6 +240,11 @@ def main(argv: list[str] | None = None) -> int:
         return open_in_agent_chrome(argv[1])
     if argv and argv[0] == "--signin":
         return open_signin_browser()
+    if argv and argv[0] == "--check-replies":      # the daily run: read the mailbox and mark replies (read only; the first few moves wait for a yes)
+        ws = prepare_environment()
+        res = scan_panel.check_replies(ws)
+        print("REPLIES", json.dumps({k: res.get(k) for k in ("ok", "checked", "updated", "pending", "error")}), flush=True)
+        return 0 if res.get("ok") else 1
     if argv and argv[0] == "--latex-check":      # for checking a build: does the bundled LaTeX engine compile a CV from its own cache?
         prepare_environment()
         from services import cv_latex
