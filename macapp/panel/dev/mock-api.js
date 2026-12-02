@@ -502,6 +502,8 @@ Applied AI/ML engineer with 3+ years of experience building production GenAI and
       return { ok: true };
     },
     save_mailbox: async (user) => { state.mailbox = { configured: true, user: user || "me@example.com" }; return { ok: true }; },
+    gmail_sign_in: async () => { await wait(400); if (window.__noGoogleClient) return { ok: false, needs_setup: true, error: "Google sign-in needs an OAuth client that you create once. Steps are in docs/GMAIL_OAUTH_SETUP.md." }; state.mailbox = { configured: true, user: "me@gmail.com", source: "google" }; return { ok: true, email: "me@gmail.com" }; },
+    gmail_sign_out: async () => { state.mailbox = { configured: false }; return { ok: true }; },
     disconnect_mailbox: async () => { state.mailbox = { configured: false }; return { ok: true }; },
     get_dashboard: async () => {
       const wk = (i) => { const d = new Date(); d.setDate(d.getDate() - ((d.getDay() + 6) % 7) - 7 * (7 - i)); return d.toISOString().slice(0, 10); };

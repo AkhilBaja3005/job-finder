@@ -767,7 +767,8 @@ def test_mailbox_login_is_checked_before_it_is_saved(tmp_path, monkeypatch):
     monkeypatch.setattr(imaplib, "IMAP4_SSL", Good)
     assert scan_panel.save_mailbox(tmp_path, "me@example.com", "abcd efgh ijkl mnop")["ok"] is True
     assert scan_panel.read_env(tmp_path)["REPLY_IMAP_PASSWORD"] == "abcdefghijklmnop"  # spaces from the Google page are dropped
-    assert scan_panel.mailbox_status(tmp_path) == {"configured": True, "user": "me@example.com"}
+    st = scan_panel.mailbox_status(tmp_path)
+    assert (st["configured"], st["user"], st["source"]) == (True, "me@example.com", "imap")
     assert scan_panel.disconnect_mailbox(tmp_path)["ok"] and scan_panel.mailbox_status(tmp_path)["configured"] is False
 
 

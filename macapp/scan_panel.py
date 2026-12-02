@@ -1443,7 +1443,29 @@ MAILBOX_VARS = ("REPLY_IMAP_USER", "REPLY_IMAP_PASSWORD", "REPLY_IMAP_HOST")
 
 def mailbox_status(ws: Path) -> Dict[str, Any]:
     env = read_env(ws)
-    return {"configured": bool(env.get("REPLY_IMAP_USER") and env.get("REPLY_IMAP_PASSWORD")), "user": env.get("REPLY_IMAP_USER", "")}
+    google = gmail_status(ws)
+    imap = bool(env.get("REPLY_IMAP_USER") and env.get("REPLY_IMAP_PASSWORD"))
+    return {"configured": imap or google["signed_in"], "user": google["email"] if google["signed_in"] else env.get("REPLY_IMAP_USER", ""),
+            "source": "google" if google["signed_in"] else "imap" if imap else "", "google": google}
+
+
+def gmail_status(ws: Path) -> Dict[str, Any]:
+    """{'available': a Google OAuth client is configured, 'signed_in', 'email'}. Never includes a token."""
+    import gmail_oauth
+    return gmail_oauth.status(ws, read_env(ws))
+
+
+def gmail_sign_in(ws: Path) -> Dict[str, Any]:
+    import gmail_oauth
+    try:
+        return gmail_oauth.sign_in(ws, read_env(ws))
+    except Exception as exc:
+        return {"ok": False, "error": f"Google sign-in failed: {type(exc).__name__}"}
+
+
+def gmail_sign_out(ws: Path) -> Dict[str, Any]:
+    import gmail_oauth
+    return gmail_oauth.sign_out(ws)
 
 
 def save_mailbox(ws: Path, user: str, password: str, host: str = "") -> Dict[str, Any]:
@@ -1476,11 +1498,16 @@ def check_replies(ws: Path) -> Dict[str, Any]:
     """Reads the last 30 days of the inbox, and moves matching applications to Replied, Interview, Rejected or Offer."""
     env = read_env(ws)
     user, password = env.get("REPLY_IMAP_USER", ""), env.get("REPLY_IMAP_PASSWORD", "")
-    if not (user and password):
+    use_google = gmail_status(ws)["signed_in"]          # Google sign-in wins when both are set up
+    if not (use_google or (user and password)):
         return {"ok": False, "error": "Connect a mailbox in Settings first."}
     try:
         from applications_tracker.replies import fetch_messages, find_updates
-        messages = fetch_messages(env.get("REPLY_IMAP_HOST") or "imap.gmail.com", user, password)
+        if use_google:
+            import gmail_oauth
+            messages = gmail_oauth.fetch_messages(ws, env)
+        else:
+            messages = fetch_messages(env.get("REPLY_IMAP_HOST") or "imap.gmail.com", user, password)
         changes = find_updates(read_tracker(ws, 5000), messages)
     except Exception as exc:
         return {"ok": False, "error": f"Could not read the mailbox: {str(exc)[:100]}"}
@@ -2908,6 +2935,12 @@ class Api:
 
     def disconnect_mailbox(self) -> Dict[str, Any]:
         return disconnect_mailbox(workspace_dir())
+
+    def gmail_sign_in(self) -> Dict[str, Any]:
+        return gmail_sign_in(workspace_dir())
+
+    def gmail_sign_out(self) -> Dict[str, Any]:
+        return gmail_sign_out(workspace_dir())
 
     def check_replies_now(self) -> Dict[str, Any]:
         return check_replies(workspace_dir())
