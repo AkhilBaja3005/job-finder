@@ -58,3 +58,26 @@ def test_fetch_reads_without_marking_read(monkeypatch):
     out = r.fetch_messages("imap.example.com", "me@example.com", "app-password", days=7)
     assert len(out) == 2 and out[0]["subject"] == "Interview" and "schedule a call" in out[0]["body"]
     assert ("select", "INBOX", True) in calls and all("PEEK" in c[1] for c in calls if c[0] == "fetch") and calls[-1] == ("logout",)
+
+
+def test_receipts_surveys_and_job_alerts_are_not_replies():
+    # The mails from a real mailbox that used to be listed as replies or even "interview".
+    assert r.classify("Thanks for applying to Deliveroo!", "We received your application. Our team will be in touch about next steps and the interview process.") is None
+    assert r.classify("Akhil, your application was sent to SR2", "Your application was sent.") is None
+    assert r.classify("Client Server Job Application Successful - AI Engineer ML LLM", "") is None
+    assert r.classify("How did we do? We'd love your feedback!", "Rate your experience.") is None
+    assert r.classify("Akhil, apply now to 'Software Engineer, ML Ops at Cohere'", "Jobs for you.") is None
+    assert r.classify("About your application to Isomorphic Labs", "Thank you for your application. We will review your application and be in touch.") is None
+
+
+def test_a_real_interview_mail_is_still_an_interview_even_if_it_thanks_you():
+    assert r.classify("Thanks for applying - interview invitation", "We would like to invite you to an interview. Book a time here.") == "interview"
+    assert r.classify("Next steps", "Thank you for your application. Could we schedule a call this week?") == "interview"
+    assert r.classify("Your application to Acme", "Unfortunately we will not be moving forward.") == "rejected"
+
+
+def test_the_same_mail_is_listed_once_when_a_company_has_several_rows():
+    apps = [{"company": "Isomorphic Labs", "url": f"https://jobs.example/iso/{i}", "status": "Applied"} for i in range(5)]
+    messages = [msg("hr@isomorphiclabs.com", "Interview invitation", "We would like to schedule a call.")]
+    got = r.find_updates(apps, messages)
+    assert len(got) == 1 and got[0]["stage"] == "interview"
