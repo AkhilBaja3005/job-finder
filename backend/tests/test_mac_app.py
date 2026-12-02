@@ -1447,3 +1447,26 @@ def test_save_search_and_prefs_persist_search_json(tmp_path, monkeypatch):
     listed = api.list_searches()["searches"]
     match = next(x for x in listed if x["name"] == created["search"])
     assert match["topic"] == "AI Engineer, ML Engineer" and match["level"] == "graduate" and match["location"] == "Manchester"
+
+
+def test_export_jobs_writes_a_csv_with_platform(tmp_path, monkeypatch):
+    import csv
+    import scan_panel
+    from services import searches
+    from services.excel_tracker import ExcelTracker
+
+    monkeypatch.setattr(scan_panel, "workspace_dir", lambda: tmp_path)
+    monkeypatch.setenv("JOB_FINDER_ROOT", str(tmp_path))
+    monkeypatch.setattr(scan_panel.Path, "home", classmethod(lambda cls: tmp_path))
+    api = scan_panel.Api([sys.executable])
+    assert api.export_jobs()["ok"] is False  # nothing scanned yet
+
+    s, _ = searches.get_or_create("exp", topic="ai", level="intern", location="London")
+    searches.set_current(s.name)
+    ExcelTracker(s.scanned).add_jobs([{"Company": "Acme", "Job Role": "AI Intern", "ATS %": 88, "Platform": "Greenhouse", "Job URL": "https://example.com/1"}])
+    out = api.export_jobs("exp")
+    assert out["ok"] and out["count"] == 1
+    with open(out["path"], newline="", encoding="utf-8-sig") as f:
+        row = next(csv.DictReader(f))
+    assert row["platform"] == "Greenhouse" and row["company"] == "Acme" and row["approved"] == "no"
+    assert api.list_jobs("exp")["jobs"][0]["platform"] == "Greenhouse"

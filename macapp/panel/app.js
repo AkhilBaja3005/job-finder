@@ -30,7 +30,7 @@
       counts: { found: 0, position: 0, submitted: 0, needs_review: 0, skipped: 0 },
       exit: null, started: false, appliedRows: [],
     },
-    review: { jobs: null, loading: false, filter: "all", query: "", selected: new Set(), minAts: 75, search: "" },
+    review: Object.assign({ jobs: null, loading: false, filter: "all", query: "", selected: new Set(), minAts: 75, search: "", sort: { key: "", dir: "desc" }, platform: "", cursor: -1 }, loadReviewPrefs()),
     packs: { list: null, loading: false, selected: new Set() },
     docs: { packs: null, selectedId: null, tab: "review", data: null, loading: false },
     apply: { jobs: null, cap: { used: 0, limit: 20 }, loading: false, mode: "preview", limit: 5, headless: false, results: [] },
@@ -79,7 +79,7 @@
         (ic ? '<div class="ic">' + icon(ic) + "</div>" : "") + '<h2 id="dlg-t">' + esc(title) + "</h2>" + body +
         '<div class="btns">' + (infoOnly ? "" : '<button class="btn" data-r="0">Cancel</button>') + '<button class="btn ' + (danger ? "danger" : "primary") + '" data-r="1">' + esc(confirm) + "</button></div></div>";
       const done = (v) => { if (v && collect) v = collect(wrap); document.removeEventListener("keydown", onKey, true); wrap.remove(); resolve(v); };
-      const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); done(false); } };
+      const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); done(false); } else if (e.key === "Tab") trapTab(e, wrap); };
       wrap.addEventListener("click", (e) => { const r = e.target.closest("[data-r]"); if (r) done(r.dataset.r === "1"); else if (e.target === wrap) done(false); });
       document.addEventListener("keydown", onKey, true);
       $("#overlay").appendChild(wrap);
@@ -376,7 +376,7 @@
 
     $("#view").innerHTML = head("Search", "Discover and score jobs into your search workbook." + usageNote(), '<span id="run-btn">' + scanButton() + "</span>") +
       nextBannerHtml() +
-      '<div class="scroll"><div class="stack wide fill-page">' + checklist() + profileCard() + addLinkCard() + '<div class="cols fill">' +
+      '<div class="scroll"><div class="stack wide fill-page">' + (onboardingHtml() || checklist()) + profileCard() + addLinkCard() + '<div class="cols fill">' +
       '<section class="card card-pad form" aria-label="Search settings">' +
         savedChips +
         '<div class="field"><label>Topics or roles</label>' + tagsInput("topics", f.topics, "Add a topic or role and press Return") + '<div class="help">Add one or more roles/topics. Every search gets its own Excel workbook.</div></div>' +
@@ -545,14 +545,45 @@
     if (S.view === "review") renderReview();
   }
 
+  function loadReviewPrefs() {
+    try { const p = JSON.parse(localStorage.getItem("jf.review") || "{}"); return { filter: p.filter || "all", sort: p.sort && p.sort.key ? p.sort : { key: "", dir: "desc" }, platform: p.platform || "" }; }
+    catch (_) { return {}; }
+  }
+  function saveReviewPrefs() { const r = S.review; try { localStorage.setItem("jf.review", JSON.stringify({ filter: r.filter, sort: r.sort, platform: r.platform })); } catch (_) {} }
+  /* Days until the closing date (whole days, local); null when there is none. */
+  function daysToClose(j) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(j.closing || ""); if (!m) return null;
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])), now = new Date(); now.setHours(0, 0, 0, 0);
+    return Math.round((d - now) / 86400000);
+  }
+  const SORTERS = {
+    company: (a, b) => a.company.localeCompare(b.company),
+    platform: (a, b) => (a.platform || "").localeCompare(b.platform || ""),
+    fit: (a, b) => (Number(a.fit) || 0) - (Number(b.fit) || 0),
+    closing: (a, b) => (a.closing || "9999").localeCompare(b.closing || "9999"),
+  };
+
   function filteredReviewJobs() {
     const rv = S.review;
     let jobs = rv.jobs || [];
+    if (rv.platform) jobs = jobs.filter((j) => (j.platform || "") === rv.platform);
     if (rv.filter === "pending") jobs = jobs.filter((j) => !j.approved);
     else if (rv.filter === "approved") jobs = jobs.filter((j) => j.approved);
     const q = rv.query.trim().toLowerCase();
-    if (q) jobs = jobs.filter((j) => (j.company + " " + j.role + " " + j.level).toLowerCase().includes(q));
+    if (q) jobs = jobs.filter((j) => (j.company + " " + j.role + " " + j.level + " " + (j.platform || "")).toLowerCase().includes(q));
+    if (rv.sort.key && SORTERS[rv.sort.key]) { const f = SORTERS[rv.sort.key], dir = rv.sort.dir === "asc" ? 1 : -1; jobs = jobs.slice().sort((a, b) => dir * f(a, b)); }
     return jobs;
+  }
+
+  function platformSelectHtml() {
+    const names = [...new Set((S.review.jobs || []).map((j) => j.platform).filter(Boolean))].sort();
+    if (!names.length) return "";
+    return '<select class="select" id="rev-platform" aria-label="Filter by platform" style="width:auto;min-width:130px"><option value="">All platforms</option>' +
+      names.map((n) => '<option value="' + esc(n) + '"' + (S.review.platform === n ? " selected" : "") + ">" + esc(n) + "</option>").join("") + "</select>";
+  }
+  function sortTh(key, label) {
+    const cur = S.review.sort.key === key, arrow = cur ? (S.review.sort.dir === "asc" ? " ▲" : " ▼") : "";
+    return '<th scope="col" aria-sort="' + (cur ? (S.review.sort.dir === "asc" ? "ascending" : "descending") : "none") + '"><button type="button" class="th-sort" data-rev-sort="' + key + '" aria-label="Sort by ' + label + '">' + label + arrow + "</button></th>";
   }
 
   function renderReview() {
@@ -577,11 +608,15 @@
         '<div class="seg" role="group" aria-label="Filter">' +
           [["all", "All"], ["pending", "Pending"], ["approved", "Approved"]].map(([v, l]) => '<button type="button" data-rev-filter="' + v + '" aria-pressed="' + (rv.filter === v) + '">' + l + "</button>").join("") +
         "</div>" +
+        platformSelectHtml() +
         '<div style="margin-left:auto;display:flex;gap:8px">' +
+          '<button class="btn" data-act="export-jobs" title="Save this list as a CSV in Downloads">Export CSV</button>' +
+          '<button class="btn" data-act="bulk-approve" title="Approve every pending job on one platform and/or only Core matches">Bulk approve…</button>' +
           '<button class="btn" data-act="approve-selected"' + (rv.selected.size ? "" : " disabled") + ">Approve selected</button>" +
           '<button class="btn" data-act="revoke-selected"' + (rv.selected.size ? "" : " disabled") + ">Revoke selected</button>" +
         "</div>" +
       "</div>" +
+      bulkUndoHtml() +
       '<div id="rev-body"></div></section></div></div>';
     renderReviewBody();
   }
@@ -604,17 +639,18 @@
     }
     const allChecked = jobs.length > 0 && jobs.every((j) => rv.selected.has(j.id));
     body.innerHTML = '<div class="table-wrap"><table><thead><tr>' +
-      '<th class="chk-col"><input type="checkbox" id="rev-all"' + (allChecked ? " checked" : "") + ' aria-label="Select all"></th>' +
-      '<th>Job</th><th>Match</th><th>Fit</th><th>Closing</th><th>Status</th><th aria-label="Actions"></th></tr></thead><tbody>' +
+      '<th scope="col" class="chk-col"><input type="checkbox" id="rev-all"' + (allChecked ? " checked" : "") + ' aria-label="Select all"></th>' +
+      sortTh("company", "Job") + sortTh("platform", "Platform") + '<th scope="col">Match</th>' + sortTh("fit", "Fit") + sortTh("closing", "Closing") + '<th scope="col">Status</th><th scope="col" aria-label="Actions"></th></tr></thead><tbody>' +
       jobs.map((j) => {
         const fit = Number(j.fit) || 0;
         const matchKind = /core/i.test(j.match) ? "accent" : "";
-        return "<tr>" +
+        return '<tr' + (jobs[rv.cursor] === j ? ' class="cursor"' : "") + ">" +
           '<td class="chk-col"><input type="checkbox" data-rev-chk="' + esc(j.id) + '"' + (rv.selected.has(j.id) ? " checked" : "") + ' aria-label="Select ' + esc(j.role) + '"></td>' +
           '<td class="job"><div class="co">' + esc(j.company) + '</div><div class="ro">' + esc(j.role) + '<span class="src"> · ' + esc(j.level) + (j.years && j.years !== "not stated" ? " · " + esc(j.years) + " yrs" : "") + "</span></div></td>" +
+          '<td class="num">' + (j.platform ? esc(j.platform) : "—") + "</td>" +
           "<td>" + (j.match ? badge(j.match, matchKind) : "—") + "</td>" +
           '<td><span class="score num"><span class="bar"><i style="width:' + Math.min(100, fit) + '%"></i></span>' + fit + "%" + (j.scored_by ? '<span class="src' + (j.scored_by === "AI" ? " ai" : "") + '">' + esc(j.scored_by) + "</span>" : "") + "</span></td>" +
-          '<td class="num">' + (j.closing ? esc(j.closing) : "—") + "</td>" +
+          '<td class="num">' + (j.closing ? esc(j.closing) + (daysToClose(j) !== null && daysToClose(j) >= 0 && daysToClose(j) <= 3 ? " " + badge(daysToClose(j) === 0 ? "Today" : daysToClose(j) + "d left", "warn") : "") : "—") + "</td>" +
           "<td>" + badge(j.approved ? "Approved" : "Pending", j.approved ? "good" : "") + "</td>" +
           '<td class="acts">' +
             (j.url ? '<button class="btn quiet" data-url="' + esc(j.url) + '">Open</button>' : "") +
@@ -719,6 +755,7 @@
     S.docs.loading = true;
     if (S.view === "documents") renderDocuments();
     const r = await call("pack_documents", id);
+    S.docs.extra = null;
     S.docs.data = r && r.ok ? r : null;
     const gp = await call("check_resume_gaps");
     S.docs.gaps = gp && gp.ok && gp.has_resume ? { numbers: gp.numbers || [], names: gp.names || [] } : null;
@@ -726,6 +763,25 @@
     S.docs.confirmed = cf && cf.ok ? cf.items || [] : [];
     S.docs.loading = false;
     if (S.view === "documents") renderDocuments();
+  }
+
+  /* per-pack extras: comparison, letter tones, interview prep, interview slot */
+  function xtra(id) {
+    if (!S.docs.extra || S.docs.extra.id !== id) S.docs.extra = { id: id };
+    return S.docs.extra;
+  }
+  async function loadDocExtra(id, tab) {
+    const x = xtra(id);
+    if (tab === "compare" && !x.compare) { x.compare = await call("compare_pack_cv", id); }
+    else if (tab === "prep" && !x.prep) {
+      x.prep = await call("interview_prep", id);
+      const sl = await call("list_interview_slots");
+      x.slot = sl && sl.ok ? (sl.slots || []).find((z) => String(z.job_id) === String(id)) || null : null;
+    } else if (tab === "cover" && !x.variants) {
+      const v = await call("list_letter_variants", id);
+      x.variants = v && v.ok ? v.variants || [] : [];
+    } else return;
+    if (S.view === "documents" && S.docs.selectedId === id) renderDocuments();
   }
 
   function renderDocuments() {
@@ -738,6 +794,7 @@
       ? '<button class="btn" data-act="signoff-ready"' + (prepBusy ? " disabled" : "") + ">" + icon("check") + "Sign off all ready (" + needsSignoff.length + ")</button>"
       : "";
     const prepBtn = '<div style="display:flex;gap:8px;align-items:center">' + signoffAllBtn +
+      '<button class="btn" data-act="export-calendar" title="Closing dates and interview slots, saved to Downloads">Export calendar</button>' +
       '<button class="btn primary" data-act="prepare-packs"' + (!(packs && packs.length) || prepBusy ? " disabled" : "") + ">" +
       icon("play") + (S.packs.selected.size ? "Prepare selected (" + S.packs.selected.size + ")" : unprepped.length ? "Prepare packs (" + unprepped.length + ")" : "Prepare all") + "</button></div>";
     const progressCard = (prepBusy || (S.run.started && S.run.kind === "prepare"))
@@ -757,7 +814,7 @@
       const doc = d.data;
       const isSigned = sel && sel.state === "signed_off";
       const signoffBlocked = doc && doc.signoff_allowed === false;
-      const tabs = [["review", "REVIEW.md"], ["evidence", "Evidence & Risk"], ["diff", "Diff & Revert"], ["cover", "Cover Letter"], ["fit", "Fit Analysis"], ["cv", "Tailored CV"]];
+      const tabs = [["review", "REVIEW.md"], ["evidence", "Evidence & Risk"], ["compare", "Compare to master"], ["diff", "Diff & Revert"], ["cover", "Cover Letter"], ["prep", "Interview prep"], ["fit", "Fit Analysis"], ["cv", "Tailored CV"]];
       let content = "";
       if (isUnprepared) {
         content = '<div style="padding:36px 20px;text-align:center">' +
@@ -818,10 +875,37 @@
               '</div><div class="diff-grid"><div class="diff-col"><div class="help">Master</div>' + esc(c.original || "") + '</div>' +
               '<div class="diff-col"><div class="help">Tailored</div>' + esc(c.new_text || "") + "</div></div></div>").join("") + "</div>"
           : '<p class="help">' + esc(doc.tailoring_message || "No rewrites recorded for this pack.") + "</p>";
+      } else if (d.tab === "compare") {
+        const cp = xtra(sel.id).compare;
+        const mark = {same: "", moved: "moved", changed: "changed", new: "new", dropped: "dropped"};
+        content = !cp ? '<div class="skeleton" style="margin:12px 0"></div>' : (cp.ok === false ? '<p class="help">' + esc(cp.error || "Could not compare.") + "</p>" :
+          '<p class="help">' + (cp.change_count ? plural(cp.change_count, "change") + " from your master CV. Nothing here is new information: every line comes from your profile or is a rewording of one." : "The tailored CV is the same as your master CV.") + "</p>" +
+          '<div class="diff-card"><strong>Summary</strong>' + (cp.summary.changed ? '<div class="diff-grid"><div class="diff-col"><div class="help">Master</div>' + esc(cp.summary.master) + '</div><div class="diff-col cmp-changed"><div class="help">Tailored</div>' + esc(cp.summary.tailored) + "</div></div>" : '<div class="help">Unchanged</div>') + "</div>" +
+          '<div class="diff-card"><strong>Skills</strong>' + (cp.skills.changed ? '<div class="help">Added: ' + esc(cp.skills.added.join(", ") || "none") + " · Removed: " + esc(cp.skills.removed.join(", ") || "none") + "</div>" : '<div class="help">Unchanged</div>') + "</div>" +
+          cp.roles.map((r) => '<div class="diff-card"><strong>' + esc(r.role) + " @ " + esc(r.company) + "</strong><ul>" + r.bullets.map((b) =>
+            '<li class="cmp-' + b.status + '">' + (mark[b.status] ? '<span class="badge">' + mark[b.status] + "</span> " : "") + esc(b.text) + (b.was ? '<div class="help">was: ' + esc(b.was) + "</div>" : "") + "</li>").join("") + "</ul></div>").join(""));
+      } else if (d.tab === "prep") {
+        const pr = xtra(sel.id).prep;
+        const sl = xtra(sel.id).slot;
+        content = '<form class="slot-form" data-slot-form="' + esc(sel.id) + '" style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px">' +
+          '<div class="field"><label for="slot-day">Interview date</label><input class="input" id="slot-day" type="date" value="' + esc(sl ? sl.date : "") + '"></div>' +
+          '<div class="field"><label for="slot-time">Time</label><input class="input" id="slot-time" type="time" value="' + esc(sl ? sl.time : "") + '"></div>' +
+          '<div class="field"><label for="slot-note">Note</label><input class="input" id="slot-note" value="' + esc(sl ? sl.note : "") + '"></div>' +
+          '<button class="btn" type="submit">Save slot</button></form>' +
+          (!pr ? '<div class="skeleton" style="margin:12px 0"></div>' : pr.ok === false ? '<p class="help">' + esc(pr.error || "Could not build prep.") + "</p>" :
+            '<p class="help">Questions come from the posting. Notes are lines from your CV or skills you confirmed, copied as written. Gaps are never turned into claims.</p>' +
+            '<div class="diff-list">' + pr.questions.map((q) => '<div class="diff-card"><strong>' + esc(q.q) + '</strong><div class="help">' +
+              (q.basis === "gap" ? "No evidence: " : q.basis === "confirmed" ? "You confirmed: " : "From your CV: ") + esc(q.note) + "</div></div>").join("") + "</div>");
       } else if (d.tab === "cover") {
-        content = doc.cover_letter
+        const vs = xtra(sel.id).variants || [];
+        const varHtml = '<div class="cl-variants" style="margin-top:14px"><div style="display:flex;gap:8px;align-items:center"><strong>Other tones</strong>' +
+          '<button class="btn" data-act="letter-variants" data-id="' + esc(sel.id) + '"' + (xtra(sel.id).busy ? " disabled" : "") + ">" + (xtra(sel.id).busy ? "Writing…" : vs.length ? "Write again" : "Write 3 tones") + "</button></div>" +
+          vs.map((v) => '<div class="diff-card"><div style="display:flex;justify-content:space-between;align-items:center"><strong>' + esc(v.label) + '</strong>' +
+            '<button class="btn" data-act="letter-pick" data-id="' + esc(sel.id) + '" data-key="' + esc(v.key) + '">Use this one</button></div>' +
+            (v.warnings && v.warnings.length ? '<div class="help">Check: ' + esc(v.warnings.join(" ")) + "</div>" : "") + '<div class="doc-pre">' + esc(v.text) + "</div></div>").join("") + "</div>";
+        content = (doc.cover_letter
           ? '<div class="doc-pre">' + esc(doc.cover_letter) + "</div>"
-          : '<p class="help">' + esc(doc.cover_letter_message || "Cover letter has not been generated yet.") + "</p>";
+          : '<p class="help">' + esc(doc.cover_letter_message || "Cover letter has not been generated yet.") + "</p>") + varHtml;
       } else if (d.tab === "fit") {
         content = '<div class="doc-md">' + renderMarkdown(doc.fit || "No fit analysis recorded.") + "</div>";
       } else if (d.tab === "cv") {
@@ -1133,7 +1217,7 @@
   async function onSignedIn() {
     hydrateForm(); go(S.view === "settings" ? "settings" : "search");
     call("check_update").then((x) => { if (x && x.ok) { S.update = x; renderShell(); } });
-    loadApps(true);
+    loadApps(true); showWhatsNew();
     const s = S.info; if (s && !(s.app_prefs || {}).tour_done) setTimeout(() => { if (!document.querySelector(".tour")) startTour(); }, 900);
   }
   function renderGate() {
@@ -1188,7 +1272,9 @@
         row("Job Finder " + esc(i.version), S.update && S.update.newer ? "Version " + esc(S.update.latest) + " is available." : S.update ? "You are up to date." : "Check for a newer version.", '<button class="btn" data-act="check-update">Check for updates</button>' + (S.update && S.update.newer ? '<button class="btn primary" data-url="' + esc(S.update.url) + '">Download</button>' : "")) +
         row("Guided tour", "A short walk through the staged workflow.", '<button class="btn" data-act="start-tour">Take the tour</button>') +
         row("Report a problem", "Copies a short report (version, settings, recent log; keys and your folder path are removed) and opens an email to hello@job-finder.space. Nothing is sent until you press send.", '<button class="btn" data-act="report">Report…</button>') +
-        row("Log files", "For troubleshooting. Each run is saved separately.", '<button class="btn" data-act="open-logs">Open</button>') +
+        row("Log files", "For troubleshooting. Each run is saved separately.", '<button class="btn" data-act="open-logs">Open</button><button class="btn" data-act="view-logs">View…</button>') +
+        row("Diagnostics", "Saves one text file in Downloads (version, settings summary, recent logs) and copies it. Keys, tokens and your folder path are removed. Nothing is sent.", '<button class="btn" data-act="copy-diag">Copy diagnostics</button>') +
+        row("Keyboard shortcuts", "Press ? anywhere for the list.", '<button class="btn" data-act="show-shortcuts">Show</button>') +
       "</section></div></div>";
   }
   function keyEditor(id) {
@@ -1212,6 +1298,22 @@
       const id = t.closest("[data-tags]").dataset.tags;
       if (e.key === "Enter" || e.key === ",") { e.preventDefault(); addTag(id, t.value); }
       else if (e.key === "Backspace" && !t.value && S.form[id].length) { S.form[id].pop(); renderSearch(); saveFormSoon(); const el = $('[data-tags="' + id + '"] input'); if (el) el.focus(); }
+    }
+    if (S.view === "review" && !isMod(e) && !e.altKey && !(t.matches && t.matches("input, textarea, select, [contenteditable]")) && !$("#overlay").children.length) {
+      const list = filteredReviewJobs(), k = e.key.toLowerCase();
+      if (list.length && (k === "j" || k === "k")) {
+        e.preventDefault();
+        const n = list.length; S.review.cursor = k === "j" ? Math.min(n - 1, S.review.cursor + 1) : Math.max(0, S.review.cursor - 1);
+        renderReviewBody(); const row = $("#rev-body tr.cursor"); if (row) row.scrollIntoView({ block: "nearest" });
+        return;
+      }
+      const cur = list[S.review.cursor];
+      if (cur && k === "o" && cur.url) { e.preventDefault(); call("open_url", cur.url); return; }
+      if (cur && k === "a") {
+        e.preventDefault();
+        call("approve_jobs", { ids: [cur.id] }).then(async (r) => { if (r && r.ok) { toast("Approved."); await loadReview(); await refreshNextStep(); } });
+        return;
+      }
     }
     if (isMod(e) && e.key === "Enter") {
       e.preventDefault();
@@ -1259,6 +1361,7 @@
       call("set_status", url, v).then(async (r) => { if (r && r.ok) { toast("Status updated."); await loadApps(true); await refreshInfo(); } else toast((r && r.error) || "Could not update.", "bad"); });
       return;
     }
+    if (t.id === "rev-platform") { S.review.platform = t.value; S.review.cursor = -1; saveReviewPrefs(); renderReviewBody(); return; }
     if (t.id === "rev-search") { S.review.search = t.value; S.review.selected.clear(); loadReview(); return; }
     if (t.id === "rev-all") {
       const jobs = filteredReviewJobs();
@@ -1317,7 +1420,12 @@
       }
       renderSearch(); return;
     }
-    if (d.revFilter) { S.review.filter = d.revFilter; renderReview(); return; }
+    if (d.revFilter) { S.review.filter = d.revFilter; saveReviewPrefs(); renderReview(); return; }
+    if (d.revSort) {
+      const rv = S.review;
+      rv.sort = rv.sort.key === d.revSort ? (rv.sort.dir === "desc" ? { key: d.revSort, dir: "asc" } : { key: "", dir: "desc" }) : { key: d.revSort, dir: d.revSort === "fit" ? "desc" : "asc" };
+      saveReviewPrefs(); renderReview(); return;
+    }
     if (d.approveOne) {
       const r = await call("approve_jobs", { ids: [d.approveOne] });
       if (r && r.ok) { toast("Approved." + dupNote(r)); await loadReview(); await refreshNextStep(); }
@@ -1345,7 +1453,7 @@
       else { S.docs.data = null; renderDocuments(); }
       return;
     }
-    if (d.docTab) { S.docs.tab = d.docTab; renderDocuments(); return; }
+    if (d.docTab) { S.docs.tab = d.docTab; renderDocuments(); if (S.docs.selectedId) loadDocExtra(S.docs.selectedId, d.docTab); return; }
     if (d.openPack) {
       const [id, kind] = d.openPack.split(":");
       await call("open_pack_file", id, kind);
@@ -1424,6 +1532,12 @@
         if (!ids.length) return;
         const r = await call("revoke_jobs", { ids });
         if (r && r.ok) { toast("Revoked " + plural(r.revoked, "job") + "."); S.review.selected.clear(); await loadReview(); await refreshNextStep(); }
+        return;
+      }
+      case "export-jobs": {
+        const r = await call("export_jobs", S.review.search || null);
+        if (r && r.ok) toast("Saved " + plural(r.count, "job") + " to " + r.path + ".");
+        else toast((r && r.error) || "Could not export.", "bad");
         return;
       }
       case "approve-min": {
@@ -1574,6 +1688,24 @@
         else toast((r && r.error) || "Could not switch back to the standard CV.");
         return;
       }
+      case "letter-variants": {
+        xtra(d.id).busy = true; renderDocuments();
+        const r = await call("generate_letter_variants", d.id);
+        xtra(d.id).busy = false;
+        if (r && r.ok) xtra(d.id).variants = r.variants || [];
+        renderDocuments();
+        return;
+      }
+      case "letter-pick": {
+        const r = await call("choose_letter_variant", d.id, d.key);
+        if (r && r.ok) { toast("Cover letter replaced."); await loadPackDocs(d.id); }
+        return;
+      }
+      case "export-calendar": {
+        const r = await call("export_calendar", {});
+        if (r && r.ok) toast("Saved " + plural(r.events, "event") + " to " + r.path);
+        return;
+      }
       case "revert-change": {
         const r = await call("revert_pack_change", d.id, d.chg);
         if (r && r.ok) {
@@ -1646,6 +1778,15 @@
       case "open-logs": return void call("open_path", "logs");
       case "check-update": { const r = await call("check_update"); S.update = r && r.ok ? r : S.update; renderShell(); if (S.view === "settings") renderSettings(); if (r && r.ok && !r.newer) toast("You are on the latest version."); return; }
     }
+  });
+  document.addEventListener("submit", async (e) => {
+    const f = e.target.closest("[data-slot-form]");
+    if (!f) return;
+    e.preventDefault();
+    const id = f.dataset.slotForm;
+    const sel = (S.docs.packs || []).find((p) => p.id === id) || {};
+    const r = await call("set_interview_slot", id, $("#slot-day").value, $("#slot-time").value, $("#slot-note").value, sel.role || "", sel.company || "");
+    if (r && r.ok) { toast($("#slot-day").value ? "Interview slot saved." : "Interview slot removed."); xtra(id).slot = (r.slots || []).find((z) => String(z.job_id) === String(id)) || null; }
   });
   $("#update-chip").addEventListener("click", () => S.update && call("open_url", S.update.url));
 
@@ -1847,6 +1988,7 @@
     renderShell(); go("search");
     window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme); applyTheme(); initSidebar();
     const s = await refreshInfo(); if (!s || !s.workspace) return;
+    restoreWindowPrefs(s);
     renderShell();
     if (s.session && s.session.signing_in) watchSignIn();
     if (!(s.session && s.session.signed_in)) return;
@@ -1855,6 +1997,148 @@
     onSignedIn();
   }
 
+  /* ── App polish: saved window prefs, what's new, first-run checklist, logs, bulk approve, shortcuts ── */
+  let prefsTimer = null;
+  function saveWindowPrefs() { clearTimeout(prefsTimer); prefsTimer = setTimeout(() => call("save_window_prefs", { theme: themePref(), zoom: zoomLevel }, "main"), 250); }
+  function restoreWindowPrefs(info) {
+    const wp = (info && info.window_prefs) || {};
+    if (!wp.theme && !wp.zoom) { saveWindowPrefs(); return; }   // nothing saved yet: keep this window's own choice and store it
+    if (wp.theme) { try { localStorage.setItem("jf.theme", wp.theme); } catch (_) {} applyTheme(); }
+    if (wp.zoom && ZOOM_STEPS.includes(wp.zoom)) applyZoom(wp.zoom, false);
+  }
+  function trapTab(e, root) {
+    const f = $all('button:not([disabled]), input:not([disabled]), select, textarea, a[href], [tabindex]:not([tabindex="-1"])', root).filter((x) => x.offsetParent !== null);
+    if (!f.length) return;
+    const first = f[0], last = f[f.length - 1];
+    if (e.shiftKey && (document.activeElement === first || !root.contains(document.activeElement))) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  }
+  function overlayDialog(title, bodyHtml, extraClass) {
+    const wrap = document.createElement("div"); wrap.className = "scrim";
+    wrap.innerHTML = '<div class="dialog ' + (extraClass || "") + '" role="dialog" aria-modal="true" aria-labelledby="ov-t"><h2 id="ov-t">' + esc(title) + "</h2>" + bodyHtml +
+      '<div class="btns"><button class="btn primary" data-ov-close>Close</button></div></div>';
+    const opener = document.activeElement;
+    const close = () => { document.removeEventListener("keydown", onKey, true); wrap.remove(); if (opener && opener.focus) opener.focus(); };
+    const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); close(); } else if (e.key === "Tab") trapTab(e, wrap); };
+    wrap.addEventListener("click", (e) => { if (e.target === wrap || e.target.closest("[data-ov-close]")) close(); });
+    document.addEventListener("keydown", onKey, true);
+    $("#overlay").appendChild(wrap);
+    ($("[data-ov-close]", wrap) || wrap).focus();
+    return wrap;
+  }
+
+  /* What's new (after an update) */
+  async function showWhatsNew() {
+    const r = await call("whats_new");
+    if (!r || !r.ok || !r.show) return;
+    const body = '<div class="whats-new">' + r.releases.map((rel) => "<h3>Version " + esc(rel.version) + "</h3>" +
+      rel.sections.map((s) => '<div class="wn-sec">' + esc(s.title) + "</div><ul>" + s.items.map((i) => "<li>" + renderInlineMd(i) + "</li>").join("") + "</ul>").join("")).join("") + "</div>";
+    await dialog({ title: "What's new in Job Finder " + r.version, body, confirm: "Got it", infoOnly: true });
+    call("dismiss_whats_new");
+  }
+
+  /* First-run checklist */
+  function onboardingHtml() {
+    const o = S.info && S.info.onboarding;
+    if (!o || o.dismissed || o.complete) return "";
+    return '<section class="card" aria-label="Getting started"><div class="card-head"><h2>Get started</h2><span class="sub num">' + o.done + " of " + o.total + ' done</span><div class="right"><button class="btn quiet" data-act="onb-dismiss">Hide</button></div></div><div class="checklist">' +
+      o.steps.map((st) => '<div class="check ' + (st.done ? "done" : "") + '"><span class="tick">' + icon("check") + '</span><div><div class="t">' + esc(st.label) + (st.done ? ' <span class="sr-only">(done)</span>' : "") + '</div><div class="d">' + esc(st.hint) + "</div></div>" +
+        (st.done ? "" : '<button class="btn" data-goto="' + esc(st.goto) + '">Go</button>') + "</div>").join("") + "</div></section>";
+  }
+
+  /* Log viewer and diagnostics */
+  async function openLogViewer() {
+    const wrap = overlayDialog("Logs", '<div class="log-tools"><label class="check-inline"><input type="checkbox" id="lv-err"> Errors only</label><span class="help" id="lv-files"></span><button class="btn quiet" id="lv-copy" type="button">Copy shown</button></div><div class="log log-view" id="lv-log" role="log" aria-label="Log lines" tabindex="0"></div>', "wide-dialog");
+    let shown = [];
+    const load = async () => {
+      const r = await call("read_logs", $("#lv-err", wrap).checked);
+      if (!r || !r.ok) return;
+      shown = r.lines.map((l) => l.text);
+      $("#lv-files", wrap).textContent = r.files.length ? r.files.join(", ") : "No log files yet";
+      const box = $("#lv-log", wrap);
+      box.innerHTML = r.lines.length ? r.lines.map((l) => '<div class="ln' + (/\b(ERROR|CRITICAL|FATAL|Traceback|Exception)\b/.test(l.text) ? " err" : "") + '">' + esc(l.text) + "</div>").join("") : '<div class="ln dim">' + ($("#lv-err", wrap).checked ? "No errors in the recent logs." : "Nothing logged yet.") + "</div>";
+      box.scrollTop = box.scrollHeight;
+    };
+    $("#lv-err", wrap).addEventListener("change", load);
+    $("#lv-copy", wrap).addEventListener("click", async () => { try { await navigator.clipboard.writeText(shown.join("\n")); toast("Copied."); } catch (_) { toast("Could not copy.", "bad"); } });
+    load();
+  }
+  async function copyDiagnostics() {
+    const r = await call("save_diagnostics");
+    if (!r || !r.ok) return;
+    let copied = true;
+    try { await navigator.clipboard.writeText(r.text); } catch (_) { copied = false; }
+    toast("Diagnostics saved to " + r.path + (copied ? " and copied." : "."));
+  }
+
+  /* Bulk approve with undo (Review) */
+  function bulkCandidates(platform, coreOnly) {
+    return (S.review.jobs || []).filter((j) => !j.approved && (!platform || (j.platform || "") === platform) && (!coreOnly || /core/i.test(j.match || "")));
+  }
+  function bulkUndoHtml() {
+    const b = S.review.lastBulk; if (!b) return "";
+    return '<div class="bulk-undo" role="status"><span>Approved ' + plural(b.count, "job") + (b.label ? " (" + esc(b.label) + ")" : "") + '.</span><button class="btn quiet" data-act="bulk-undo">Undo</button></div>';
+  }
+  async function bulkApprove() {
+    const names = [...new Set((S.review.jobs || []).filter((j) => !j.approved).map((j) => j.platform).filter(Boolean))].sort();
+    const choice = await dialog({
+      title: "Bulk approve", confirm: "Approve",
+      body: '<p class="help">Approves every pending job that matches. You can undo it right after.</p>' +
+        '<div class="field"><label class="label" for="bulk-platform">Platform</label><select class="select" id="bulk-platform"><option value="">All platforms</option>' + names.map((n) => '<option value="' + esc(n) + '">' + esc(n) + "</option>").join("") + "</select></div>" +
+        '<label class="check-inline"><input type="checkbox" id="bulk-core"> Core matches only</label>' +
+        '<p class="help" id="bulk-count" aria-live="polite">' + plural(bulkCandidates("", false).length, "job") + " will be approved.</p>",
+      collect: (w) => ({ platform: $("#bulk-platform", w).value, core: $("#bulk-core", w).checked }),
+    });
+    if (!choice) return;
+    const ids = bulkCandidates(choice.platform, choice.core).map((j) => j.id);
+    if (!ids.length) { toast("No pending jobs match.", "bad"); return; }
+    const search = S.review.search || null;
+    const r = await call("approve_jobs", { ids, search });
+    if (!(r && r.ok)) return;
+    S.review.lastBulk = { ids, search, count: r.approved, label: [choice.platform, choice.core ? "Core only" : ""].filter(Boolean).join(", ") };
+    await loadReview(); await refreshNextStep();
+  }
+  async function bulkUndo() {
+    const b = S.review.lastBulk; if (!b) return;
+    const r = await call("revoke_jobs", { ids: b.ids, search: b.search });
+    S.review.lastBulk = null;
+    if (r && r.ok) toast("Undid the bulk approve (" + plural(r.revoked, "job") + " back to pending).");
+    await loadReview(); await refreshNextStep();
+  }
+
+  /* Shortcuts help ('?') */
+  const SHORTCUTS = [
+    ["Review", [["J / K", "Next / previous job"], ["A", "Approve the highlighted job"], ["O", "Open the highlighted job"]]],
+    ["Anywhere", [[MOD + "1 … 6", "Go to Search, Review, Documents, Apply, Applications, Settings"], [MOD + "↵", "Run the search or apply"], [MOD + ".", "Stop the run"], [MOD + "B", "Hide or show the sidebar"], [MOD + "+ / " + MOD + "−", "Zoom in / out (" + MOD + "0 resets)"], ["?", "This list"], ["Esc", "Close a dialog"]]],
+  ];
+  function showShortcuts() {
+    overlayDialog("Keyboard shortcuts", SHORTCUTS.map(([g, rows]) => '<h3 class="sc-h">' + esc(g) + '</h3><table class="sc-table"><thead><tr class="sr-only"><th scope="col">Keys</th><th scope="col">Action</th></tr></thead><tbody>' +
+      rows.map(([k, d]) => "<tr><th scope=\"row\"><kbd>" + esc(k) + "</kbd></th><td>" + esc(d) + "</td></tr>").join("") + "</tbody></table>").join(""));
+  }
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "?" || isMod(e) || e.altKey) return;
+    const t = e.target; if (t.matches && t.matches("input, textarea, select, [contenteditable]")) return;
+    if ($("#overlay").children.length) return;
+    e.preventDefault(); showShortcuts();
+  });
+  document.addEventListener("change", (e) => {
+    if (e.target.id !== "bulk-platform" && e.target.id !== "bulk-core") return;
+    const p = $("#bulk-platform"), c = $("#bulk-core"), out = $("#bulk-count");
+    if (p && c && out) out.textContent = plural(bulkCandidates(p.value, c.checked).length, "job") + " will be approved.";
+  });
+  document.addEventListener("click", (e) => { if (e.target.closest(".skip-link")) { e.preventDefault(); $("#view").focus(); } });
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-act]"); if (!b) return;
+    switch (b.dataset.act) {
+      case "bulk-approve": return void bulkApprove();
+      case "bulk-undo": return void bulkUndo();
+      case "view-logs": return void openLogViewer();
+      case "copy-diag": return void copyDiagnostics();
+      case "show-shortcuts": return void showShortcuts();
+      case "onb-dismiss": call("dismiss_onboarding"); if (S.info && S.info.onboarding) S.info.onboarding.dismissed = true; return void renderView();
+    }
+  });
+
   window.__jf = {
     hasInfo: () => !!(S.info && S.info.workspace),
     go,
@@ -1862,7 +2146,7 @@
   };
   /* ── Zoom: Ctrl or Cmd with + - 0, or Ctrl/Cmd with the mouse wheel. Remembered between runs. ── */
   document.addEventListener("input", (e) => { if (e.target && e.target.id === "cv-tex" && S.docs.latex) scheduleLatexPreview(S.docs.latex.id); });
-  document.addEventListener("click", (e) => { const t = e.target.closest("[data-theme-set]"); if (t) { localStorage.setItem("jf.theme", t.dataset.themeSet); applyTheme(); document.querySelectorAll("[data-theme-set]").forEach((b) => b.setAttribute("aria-pressed", String(b === t))); } });
+  document.addEventListener("click", (e) => { const t = e.target.closest("[data-theme-set]"); if (t) { localStorage.setItem("jf.theme", t.dataset.themeSet); applyTheme(); saveWindowPrefs(); document.querySelectorAll("[data-theme-set]").forEach((b) => b.setAttribute("aria-pressed", String(b === t))); } });
 document.addEventListener("click", (e) => { document.querySelectorAll(".dh-more[open]").forEach((d) => { if (!d.contains(e.target) || e.target.closest(".dh-menu button")) d.removeAttribute("open"); }); });
 const ZOOM_STEPS = [0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
   let zoomLevel = 1;
@@ -1872,7 +2156,7 @@ const ZOOM_STEPS = [0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
     root.style.zoom = z === 1 ? "" : String(z);
     root.style.setProperty("--app-h", Math.round(window.innerHeight / z) + "px");   // full-height areas follow the zoom
     try { localStorage.setItem("jf.zoom", String(z)); } catch (e) { /* storage may be unavailable: zoom still works for this run */ }
-    if (announce) toast("Zoom " + Math.round(z * 100) + "%");
+    if (announce) { toast("Zoom " + Math.round(z * 100) + "%"); saveWindowPrefs(); }
   }
   function stepZoom(dir) {
     const i = ZOOM_STEPS.reduce((best, v, k) => (Math.abs(v - zoomLevel) < Math.abs(ZOOM_STEPS[best] - zoomLevel) ? k : best), 0);

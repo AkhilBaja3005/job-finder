@@ -38,18 +38,18 @@
   let currentSearch = searches.length ? searches[0].name : "";
 
   const mockJobs = empty ? [] : [
-    { id: "12", role: "AI Engineer Intern", company: "Acme AI", level: "intern", years: "not stated", fit: 91, scored_by: "AI", match: "Core", closing: "2026-12-15", url: "https://example.com/jobs/12", approved: true },
-    { id: "13", role: "Machine Learning Intern", company: "DeepMind", level: "intern", years: "not stated", fit: 88, scored_by: "Keyword", match: "Core", closing: "2026-12-20", url: "https://example.com/jobs/13", approved: true },
-    { id: "14", role: "Applied Scientist Intern", company: "Cohere", level: "intern", years: "0-1", fit: 84, scored_by: "AI", match: "Core", closing: "2026-12-10", url: "https://example.com/jobs/14", approved: true },
-    { id: "15", role: "Data Science Summer Intern", company: "Revolut", level: "intern", years: "not stated", fit: 79, scored_by: "Keyword", match: "Related", closing: "2027-01-05", url: "https://example.com/jobs/15", approved: true },
-    { id: "16", role: "AI Safety Research Intern", company: "Faculty", level: "intern", years: "not stated", fit: 82, scored_by: "AI", match: "Core", closing: "2026-12-18", url: "https://example.com/jobs/16", approved: false },
-    { id: "17", role: "Software Engineering Intern", company: "Monzo", level: "intern", years: "not stated", fit: 76, scored_by: "Keyword", match: "Related", closing: "2026-12-22", url: "https://example.com/jobs/17", approved: false },
-    { id: "18", role: "Quantitative Research Intern", company: "G-Research", level: "intern", years: "not stated", fit: 74, scored_by: "AI", match: "Related", closing: "2026-12-30", url: "https://example.com/jobs/18", approved: false },
-    { id: "19", role: "NLP Engineering Intern", company: "Quantexa", level: "intern", years: "0-1", fit: 86, scored_by: "Keyword", match: "Core", closing: "2026-12-12", url: "https://example.com/jobs/19", approved: false },
-    { id: "20", role: "Platform AI Intern", company: "Palantir", level: "intern", years: "not stated", fit: 71, scored_by: "AI", match: "Related", closing: "2027-01-10", url: "https://example.com/jobs/20", approved: false },
-    { id: "21", role: "Computer Vision Intern", company: "Arm", level: "intern", years: "not stated", fit: 68, scored_by: "Keyword", match: "Related", closing: "2026-12-28", url: "https://example.com/jobs/21", approved: false },
-    { id: "22", role: "LLM Evaluation Intern", company: "Graphcore", level: "intern", years: "not stated", fit: 80, scored_by: "AI", match: "Core", closing: "2026-12-19", url: "https://example.com/jobs/22", approved: false },
-    { id: "23", role: "Research Engineer Intern", company: "Improbable", level: "intern", years: "not stated", fit: 65, scored_by: "Keyword", match: "Related", closing: "", url: "https://example.com/jobs/23", approved: false },
+    { id: "12", role: "AI Engineer Intern", company: "Acme AI", level: "intern", years: "not stated", fit: 91, scored_by: "AI", platform: "LinkedIn", match: "Core", closing: "2026-12-03", url: "https://example.com/jobs/12", approved: true },
+    { id: "13", role: "Machine Learning Intern", company: "DeepMind", level: "intern", years: "not stated", fit: 88, scored_by: "Keyword", platform: "Greenhouse", match: "Core", closing: "2026-12-20", url: "https://example.com/jobs/13", approved: true },
+    { id: "14", role: "Applied Scientist Intern", company: "Cohere", level: "intern", years: "0-1", fit: 84, scored_by: "AI", platform: "Lever", match: "Core", closing: "2026-12-10", url: "https://example.com/jobs/14", approved: true },
+    { id: "15", role: "Data Science Summer Intern", company: "Revolut", level: "intern", years: "not stated", fit: 79, scored_by: "Keyword", platform: "Indeed", match: "Related", closing: "2027-01-05", url: "https://example.com/jobs/15", approved: true },
+    { id: "16", role: "AI Safety Research Intern", company: "Faculty", level: "intern", years: "not stated", fit: 82, scored_by: "AI", platform: "Pasted link", match: "Core", closing: "2026-12-18", url: "https://example.com/jobs/16", approved: false },
+    { id: "17", role: "Software Engineering Intern", company: "Monzo", level: "intern", years: "not stated", fit: 76, scored_by: "Keyword", platform: "Workday", match: "Related", closing: "2026-12-22", url: "https://example.com/jobs/17", approved: false },
+    { id: "18", role: "Quantitative Research Intern", company: "G-Research", level: "intern", years: "not stated", fit: 74, scored_by: "AI", platform: "LinkedIn", match: "Related", closing: "2026-12-30", url: "https://example.com/jobs/18", approved: false },
+    { id: "19", role: "NLP Engineering Intern", company: "Quantexa", level: "intern", years: "0-1", fit: 86, scored_by: "Keyword", platform: "Greenhouse", match: "Core", closing: "2026-12-12", url: "https://example.com/jobs/19", approved: false },
+    { id: "20", role: "Platform AI Intern", company: "Palantir", level: "intern", years: "not stated", fit: 71, scored_by: "AI", platform: "Lever", match: "Related", closing: "2027-01-10", url: "https://example.com/jobs/20", approved: false },
+    { id: "21", role: "Computer Vision Intern", company: "Arm", level: "intern", years: "not stated", fit: 68, scored_by: "Keyword", platform: "Indeed", match: "Related", closing: "2026-12-28", url: "https://example.com/jobs/21", approved: false },
+    { id: "22", role: "LLM Evaluation Intern", company: "Graphcore", level: "intern", years: "not stated", fit: 80, scored_by: "AI", platform: "Pasted link", match: "Core", closing: "2026-12-19", url: "https://example.com/jobs/22", approved: false },
+    { id: "23", role: "Research Engineer Intern", company: "Improbable", level: "intern", years: "not stated", fit: 65, scored_by: "Keyword", platform: "Workday", match: "Related", closing: "", url: "https://example.com/jobs/23", approved: false },
   ];
 
   const mockPacks = empty ? {} : {
@@ -149,6 +149,13 @@ Applied AI/ML engineer with 3+ years of experience building production GenAI and
     prefs: { profile_exists: !q.has("fresh"), candidate_name: "Akhil Baja", roles: ["Machine Learning Engineer Intern", "Data Science Intern", "AI Engineer Intern"],
       location: "London, UK", timeframe: "1m", min_ats: 70, title_keywords: ["intern", "internship", "placement"], skip_portals: ["targetjobs", "workday"] },
   };
+  state.window_prefs = {};
+  state.onboarding = { steps: [
+    { id: "signin", label: "Sign in", done: true, hint: "Sign in with Google so your applications sync.", goto: "settings" },
+    { id: "cv", label: "Add your CV", done: !q.has("fresh"), hint: "Build your profile from your resume.", goto: "settings" },
+    { id: "gemini", label: "Add a Gemini key", done: !q.has("fresh"), hint: "A free key scores jobs by meaning, not just keywords.", goto: "settings" },
+    { id: "scan", label: "Run a test scan", done: !q.has("fresh"), hint: "Use Dry-run on the Search page; nothing is saved.", goto: "search" },
+  ], done: q.has("fresh") ? 1 : 4, total: 4, complete: !q.has("fresh"), dismissed: false };
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
   function computeNextStep() {
@@ -183,6 +190,7 @@ Applied AI/ML engineer with 3+ years of experience building production GenAI and
     },
     next_step: async () => computeNextStep(),
     list_searches: async () => ({ ok: true, current: currentSearch, searches: searches.slice() }),
+    export_jobs: async () => ({ ok: true, path: "~/Downloads/job-finder-review.csv", count: 12 }),
     list_jobs: async (search) => {
       await wait(100);
       if (search && searches.length && search !== currentSearch) {
@@ -289,6 +297,34 @@ Applied AI/ML engineer with 3+ years of experience building production GenAI and
     use_standard_cv_pdf: async (id) => { await wait(150); return { ok: true }; },
     import_latex_template: async () => ({ ok: true, path: "/tmp/custom_resume_template.tex" }),
     clear_latex_template: async () => ({ ok: true }),
+    compare_pack_cv: async (id) => {
+      await wait(80);
+      return { ok: true, change_count: 3, summary: { changed: true, master: "Applied AI/ML engineer with 3+ years of experience.", tailored: "Applied AI engineer building LLM agent workflows, 3+ years of experience." },
+        skills: { changed: true, added: [], removed: ["Swift"] },
+        roles: [{ company: "Acme", role: "Engineer", changed: true, bullets: [
+          { status: "changed", text: "Built 7 LangGraph agentic workflows in Python.", was: "Built multi-agent validation pipeline in Python." },
+          { status: "moved", text: "Wrote Python services for the data team.", was: "" },
+          { status: "dropped", text: "Maintained the office wiki.", was: "" }] }] };
+    },
+    list_letter_variants: async () => ({ ok: true, variants: [] }),
+    generate_letter_variants: async () => {
+      await wait(300);
+      return { ok: true, variants: [
+        { key: "direct", label: "Direct", text: "Dear Hiring Team,\n\nI built 7 LangGraph workflows at Acme. That is the work this role needs.", status: "success", warnings: [] },
+        { key: "warm", label: "Warm", text: "Dear Hiring Team,\n\nThank you for reading. At Acme I built 7 LangGraph workflows and enjoyed every one.", status: "success", warnings: [] },
+        { key: "brief", label: "Brief", text: "Dear Hiring Team,\n\n7 LangGraph workflows at Acme. Happy to talk.", status: "needs_review", warnings: ["Too short (11 words); aim for 250-350."] }] };
+    },
+    choose_letter_variant: async () => ({ ok: true }),
+    interview_prep: async () => {
+      await wait(100);
+      return { ok: true, questions: [
+        { q: "Tell me about your experience with Python.", topic: "Python", tier: "must_have", basis: "cv", note: "Built 7 LangGraph agentic workflows with 4 validation gates in Python." },
+        { q: "The role asks for Swift. How would you handle that gap?", topic: "Swift", tier: "nice_to_have", basis: "gap", note: "Not on your CV. Say so plainly and describe how you learn; do not claim it." },
+        { q: "Why this company?", topic: "motivation", tier: "general", basis: "gap", note: "Write your own reason. Nothing is pre-filled so nothing can be invented." }] };
+    },
+    list_interview_slots: async () => ({ ok: true, slots: [] }),
+    set_interview_slot: async (id, day, time, note) => ({ ok: true, slots: day ? [{ job_id: id, date: day, time, note }] : [] }),
+    export_calendar: async () => ({ ok: true, path: "/Users/you/Downloads/job-finder-calendar.ics", events: 2 }),
     pack_documents: async (id) => {
       await wait(80);
       const d = mockDocs[id];
@@ -455,6 +491,16 @@ Applied AI/ML engineer with 3+ years of experience building production GenAI and
     export_applications: async () => ({ ok: true, path: "~/Downloads/job-finder-applications.csv", count: rows.length }),
     check_replies_now: async () => ({ ok: true, updated: 0, checked: 14 }),
     open_signin: async () => ({ ok: true }),
+    save_window_prefs: async (v) => { state.window_prefs = { ...state.window_prefs, ...v }; return { ok: true }; },
+    dismiss_onboarding: async () => { state.onboarding.dismissed = true; return { ok: true }; },
+    whats_new: async () => (q.has("whatsnew") ? { ok: true, show: true, version: "1.9.11", releases: [{ version: "1.9.11", sections: [{ title: "Added", items: ["Bulk approve with **Undo**", "Shortcuts help on `?`"] }, { title: "Fixed", items: ["Zoom is remembered"] }] }] } : { ok: true, show: false, releases: [] }),
+    dismiss_whats_new: async () => ({ ok: true }),
+    read_logs: async (errorsOnly) => {
+      const all = ["2026-12-01 09:00:01 INFO started Job Finder 1.9.10", "2026-12-01 09:00:05 INFO scan: 42 found", "2026-12-01 09:00:09 ERROR gemini key rejected (HTTP 403)", "2026-12-01 09:00:10 INFO fallback to keyword scoring", "Traceback (most recent call last):", "  File \"x.py\", line 1", "RuntimeError: LinkedIn 429 cool-down"];
+      const lines = all.filter((t) => !errorsOnly || /ERROR|Traceback|Error:/.test(t)).map((text) => ({ file: "app.log", text }));
+      return { ok: true, files: ["app.log"], lines, errors_only: !!errorsOnly, folder: "~/Library/Logs/Job Finder" };
+    },
+    save_diagnostics: async () => ({ ok: true, path: "~/Downloads/job-finder-diagnostics-mock.txt", text: "Job Finder 1.9.1 mock diagnostics" }),
     problem_report: async () => ({ ok: true, text: "Job Finder 1.9.1 mock report" }),
     choose_profile_and_import: async () => ({ ok: true, name: "Akhil Baja" }),
     save_key: async () => ({ ok: true, keys: state.keys }),
