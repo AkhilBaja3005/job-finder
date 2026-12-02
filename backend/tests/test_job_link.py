@@ -111,3 +111,44 @@ def test_panel_api_add_job_links_lands_in_review(tmp_path, monkeypatch):
     assert res["added"] == 1 and res["search"] == "ai-intern"
     jobs = api.list_jobs("ai-intern")["jobs"]
     assert len(jobs) == 1 and jobs[0]["role"] == "ML Intern" and jobs[0]["approved"] is False
+
+
+def test_failure_reasons_and_retry_flags(monkeypatch, tmp_path):
+    t = ExcelTracker(str(tmp_path / "s.xlsx"))
+    r = _run(job_link.add_job_from_url("ftp://x", t, CAND))
+    assert (r["reason"], r["retry"]) == ("invalid_link", False)
+    _patch(monkeypatch, {"is_bot_blocked": True})
+    r = _run(job_link.add_job_from_url("https://a.com/1", t, CAND))
+    assert (r["reason"], r["retry"]) == ("blocked", False)
+    _patch(monkeypatch, {"description": "short"})
+    assert _run(job_link.add_job_from_url("https://a.com/2", t, CAND))["reason"] == "no_description"
+
+    async def timeout(url):
+        raise asyncio.TimeoutError()
+
+    async def boom(url):
+        raise ConnectionError("x")
+    monkeypatch.setattr(job_link, "_scrape", timeout)
+    r = _run(job_link.add_job_from_url("https://a.com/3", t, CAND))
+    assert (r["reason"], r["retry"]) == ("timeout", True)
+    monkeypatch.setattr(job_link, "_scrape", boom)
+    r = _run(job_link.add_job_from_url("https://a.com/4", t, CAND))
+    assert (r["reason"], r["retry"]) == ("unreachable", True)
+
+
+def test_pasted_link_records_salary_and_sponsorship(monkeypatch, tmp_path):
+    jd = JD + " Salary: £40,000 - £45,000 per annum. We cannot offer visa sponsorship."
+    _patch(monkeypatch, {"title": "ML Intern", "company": "Acme", "description": jd})
+    t = ExcelTracker(str(tmp_path / "s.xlsx"))
+    assert _run(job_link.add_job_from_url("https://a.com/9", t, CAND))["status"] == "added"
+    row = t.rows()[0]
+    assert row["Salary"] == "£40,000-£45,000 a year"
+    assert row["Sponsorship"] == "No sponsorship"
+
+
+def test_workday_shell_page_is_a_retryable_failure_not_a_job(monkeypatch, tmp_path):
+    t = ExcelTracker(str(tmp_path / "s.xlsx"))
+    _patch(monkeypatch, {"title": "Careers", "company": "", "description": "x" * 171})
+    r = _run(job_link.add_job_from_url("https://kla.wd1.myworkdayjobs.com/en-US/UR/job/Software-Engineer_2638274", t, CAND))
+    assert (r["status"], r["reason"], r["retry"]) == ("error", "rate_limited", True)
+    assert t.rows() == []

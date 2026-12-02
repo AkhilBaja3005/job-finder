@@ -65,9 +65,9 @@ Apply and follow-up
 - [ ] Outcome tracking (rejected, interview, offer) and a simple "which platform / role level replies most" summary.
 - [ ] Duplicate-application guard across platforms (same company + title on LinkedIn and Greenhouse).
 Sources and links
-- [ ] Real scrape test of pasted job links on LinkedIn, Greenhouse, Lever, Workday; show a clear error per failure reason.
-- [ ] Paste several links at once with per-link status; "retry failed".
-- [ ] More sources behind the existing filters; `job-finder boards refresh` run from the app (4.2).
+- [x] Real scrape test of pasted job links on LinkedIn, Greenhouse, Lever, Workday; show a clear error per failure reason. (done: see `LINK_SCRAPE_CHECK.md`; Workday rate-limits, re-test from another network)
+- [x] Paste several links at once with per-link status; "retry failed". (done)
+- [x] More sources behind the existing filters; `job-finder boards refresh` run from the app (4.2). (boards refresh is in Settings, progress on the Search page)
 Extension and website
 - [ ] View the extension popup and the website Evidence & Risk panel in real Chrome and on the deployed site (only jsdom-tested so far).
 - [ ] Owner: re-run "Publish Chrome Extension" for 3.7.0 after the privacy-policy field is set to `https://www.job-finder.space/privacy.html` and the draft is saved.
@@ -81,8 +81,8 @@ Quality and ops
 - [ ] Owner: replace the dead Gemini key; rotate secrets (see section 5).
 
 ## 6c. More ideas (added Dec 2026; Agent unless marked Owner)
-- [ ] Salary and visa/sponsorship: parse pay and sponsorship from the JD, show columns, filter and flag.
-- [ ] Company watchlist: target companies; alert the day a matching role appears.
+- [x] Salary and visa/sponsorship: parse pay and sponsorship from the JD, show columns, filter and flag. (`job_terms.py`; Pay and Visa columns and filter in Review)
+- [x] Company watchlist: target companies; alert the day a matching role appears. (Settings; notification after a scan, star in Review)
 - [ ] Weekly funnel dashboard (found, approved, applied, replied, interview); builds on outcome tracking in 6b.
 - [ ] Email-linked status: reply detection moves a row to Interview or Rejected automatically (owner confirms first N).
 - [x] Calendar export (.ics) for closing dates and interview slots; optional Google / Apple Calendar.
