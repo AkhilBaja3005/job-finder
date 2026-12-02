@@ -149,6 +149,13 @@ Applied AI/ML engineer with 3+ years of experience building production GenAI and
     prefs: { profile_exists: !q.has("fresh"), candidate_name: "Akhil Baja", roles: ["Machine Learning Engineer Intern", "Data Science Intern", "AI Engineer Intern"],
       location: "London, UK", timeframe: "1m", min_ats: 70, title_keywords: ["intern", "internship", "placement"], skip_portals: ["targetjobs", "workday"] },
   };
+  state.window_prefs = {};
+  state.onboarding = { steps: [
+    { id: "signin", label: "Sign in", done: true, hint: "Sign in with Google so your applications sync.", goto: "settings" },
+    { id: "cv", label: "Add your CV", done: !q.has("fresh"), hint: "Build your profile from your resume.", goto: "settings" },
+    { id: "gemini", label: "Add a Gemini key", done: !q.has("fresh"), hint: "A free key scores jobs by meaning, not just keywords.", goto: "settings" },
+    { id: "scan", label: "Run a test scan", done: !q.has("fresh"), hint: "Use Dry-run on the Search page; nothing is saved.", goto: "search" },
+  ], done: q.has("fresh") ? 1 : 4, total: 4, complete: !q.has("fresh"), dismissed: false };
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
   function computeNextStep() {
@@ -468,6 +475,16 @@ Applied AI/ML engineer with 3+ years of experience building production GenAI and
     disconnect_mailbox: async () => { state.mailbox = { configured: false }; return { ok: true }; },
     check_replies_now: async () => ({ ok: true, updated: 0, checked: 14 }),
     open_signin: async () => ({ ok: true }),
+    save_window_prefs: async (v) => { state.window_prefs = { ...state.window_prefs, ...v }; return { ok: true }; },
+    dismiss_onboarding: async () => { state.onboarding.dismissed = true; return { ok: true }; },
+    whats_new: async () => (q.has("whatsnew") ? { ok: true, show: true, version: "1.9.11", releases: [{ version: "1.9.11", sections: [{ title: "Added", items: ["Bulk approve with **Undo**", "Shortcuts help on `?`"] }, { title: "Fixed", items: ["Zoom is remembered"] }] }] } : { ok: true, show: false, releases: [] }),
+    dismiss_whats_new: async () => ({ ok: true }),
+    read_logs: async (errorsOnly) => {
+      const all = ["2026-12-01 09:00:01 INFO started Job Finder 1.9.10", "2026-12-01 09:00:05 INFO scan: 42 found", "2026-12-01 09:00:09 ERROR gemini key rejected (HTTP 403)", "2026-12-01 09:00:10 INFO fallback to keyword scoring", "Traceback (most recent call last):", "  File \"x.py\", line 1", "RuntimeError: LinkedIn 429 cool-down"];
+      const lines = all.filter((t) => !errorsOnly || /ERROR|Traceback|Error:/.test(t)).map((text) => ({ file: "app.log", text }));
+      return { ok: true, files: ["app.log"], lines, errors_only: !!errorsOnly, folder: "~/Library/Logs/Job Finder" };
+    },
+    save_diagnostics: async () => ({ ok: true, path: "~/Downloads/job-finder-diagnostics-mock.txt", text: "Job Finder 1.9.1 mock diagnostics" }),
     problem_report: async () => ({ ok: true, text: "Job Finder 1.9.1 mock report" }),
     choose_profile_and_import: async () => ({ ok: true, name: "Akhil Baja" }),
     save_key: async () => ({ ok: true, keys: state.keys }),

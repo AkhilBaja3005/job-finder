@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any, Deque, Dict, List, Optional
 
 import platform_support
+import polish
 
 APP_NAME = "Job Finder"
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07")
@@ -814,7 +815,7 @@ def session_status(ws: Optional[Path] = None, fresh: bool = False) -> Dict[str, 
 
 # Calls the window may make before signing in: showing the sign-in screen, window handling, and opening links.
 OPEN_METHODS = {"get_state", "google_sign_in", "google_sign_in_status", "cancel_google_sign_in", "session_check", "drag_start", "drag_to",
-                "zoom_window", "set_theme", "open_url", "check_update"}
+                "zoom_window", "set_theme", "open_url", "check_update", "save_window_prefs"}
 
 # ── Sign in with Google ──────────────────────────────────────────────────────────
 _signin_state: Dict[str, Any] = {"state": "idle"}
@@ -1338,6 +1339,8 @@ class Api:
             "app_prefs": load_app_prefs(), "chrome_found": chrome_found(),
             "update": _cached_update_state(),
             "saved_answers_count": self._saved_answers_count(ws),
+            "window_prefs": polish.get_window_prefs(load_app_config()),
+            "onboarding": self._onboarding(ws),
         }
 
     @staticmethod
@@ -2645,6 +2648,52 @@ class Api:
 
     def problem_report(self) -> Dict[str, Any]:
         return {"ok": True, "text": diagnostics_report(workspace_dir())}
+
+    # ── app polish: window prefs, what's new, first-run checklist, logs ───────────
+    def save_window_prefs(self, values: Dict[str, Any], label: str = "main") -> Dict[str, Any]:
+        """Theme and zoom for this window, kept in app.json so they survive cleared web storage."""
+        save_app_config(polish.set_window_prefs(load_app_config(), values, label))
+        return {"ok": True}
+
+    def _onboarding(self, ws: Path) -> Dict[str, Any]:
+        cfg = load_app_config()
+        return polish.onboarding_steps(
+            signed_in=bool(account_token(ws) or account_secret(ws)), profile_exists=profile_path(ws).is_file(),
+            gemini_set=bool(key_status(ws)["gemini"]["set"]),
+            test_scan_done=bool(cfg.get("test_scan_done")) or polish.scan_logged(logs_dir()),
+            dismissed=bool(cfg.get("onboarding_dismissed")))
+
+    def dismiss_onboarding(self) -> Dict[str, Any]:
+        config = load_app_config()
+        config["onboarding_dismissed"] = True
+        save_app_config(config)
+        return {"ok": True}
+
+    def whats_new(self) -> Dict[str, Any]:
+        """Release notes since the version last seen. The first run records the version and shows nothing."""
+        config = load_app_config()
+        current = _app_version()
+        res = polish.whats_new(polish.find_changelog(), current, str(config.get("seen_version") or ""))
+        if res.get("first_run") and current:
+            config["seen_version"] = current
+            save_app_config(config)
+        return {"ok": True, **res}
+
+    def dismiss_whats_new(self) -> Dict[str, Any]:
+        config = load_app_config()
+        config["seen_version"] = _app_version()
+        save_app_config(config)
+        return {"ok": True}
+
+    def read_logs(self, errors_only: bool = False) -> Dict[str, Any]:
+        return {"ok": True, **polish.read_logs(logs_dir(), bool(errors_only))}
+
+    def save_diagnostics(self) -> Dict[str, Any]:
+        """Writes one scrubbed text file (version, settings summary, recent logs) to Downloads. Nothing is sent."""
+        ws = workspace_dir()
+        text = polish.build_diagnostics(diagnostics_report(ws).split("\n--- app.log")[0].splitlines(), logs_dir())
+        path = polish.write_diagnostics(text, Path.home() / "Downloads")
+        return {"ok": True, "path": str(path), "text": text}
 
     def choose_profile_and_import(self) -> Dict[str, Any]:
         import webview

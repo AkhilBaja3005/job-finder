@@ -52,7 +52,7 @@ Review page
 - [x] Sortable columns (Fit, Closing, Platform, Company) and a Platform filter next to All / Pending / Approved.
 - [x] Closing-date alerts (done: "Nd left" badge in Review, sort by Closing; not done: home-summary line).
 - [ ] Show the reason a job was dropped (level, off-topic, duplicate, closed) next to the Funnel line, with a "show dropped" list.
-- [ ] Bulk actions: approve by platform, approve by match (Core only), undo last bulk approve.
+- [x] Bulk actions: approve by platform, approve by match (Core only), undo last bulk approve (Review > Bulk approve…; undo covers the last bulk approve only).
 - [x] Remember filter, sort and platform across restarts (selection is not kept).
 Scoring and keys
 - [ ] Warn in the UI when a Gemini key is dead or missing instead of silently scoring by keyword; label Keyword rows with the reason.
@@ -75,8 +75,8 @@ Extension and website
 Quality and ops
 - [ ] Smoke test on the hosted container import path (`/app/backend`, no editable install) so PR 190-style crashes fail CI.
 - [ ] Uptime check on `/healthz` and the privacy page with an alert.
-- [ ] Log viewer in the app (read `~/Library/Logs/Job Finder`, filter errors, "copy diagnostics").
-- [ ] Accessibility pass on the panel: keyboard focus order, contrast, table headers for the new column.
+- [x] Log viewer in the app (Settings > Log files > View…, errors-only filter, scrubbed) and "Copy diagnostics".
+- [x] Accessibility pass on the panel: skip link, dialog focus trap and focus return, contrast tokens (WCAG AA, tested), table `scope`/`aria-sort`. Not done: a screen-reader run on a real Mac.
 - [ ] Windows pass for every panel change above.
 - [ ] Owner: replace the dead Gemini key; rotate secrets (see section 5).
 
@@ -88,13 +88,13 @@ Quality and ops
 - [x] Calendar export (.ics) for closing dates and interview slots; optional Google / Apple Calendar.
 - [x] Cover-letter variants: 2-3 tones per job; confirmed facts only.
 - [ ] Recruiter and contact tracker per application (name, LinkedIn link, last contact).
-- [x] Pack comparison: tailored CV vs master with changes highlighted before approval.
-- [x] Review keyboard shortcuts J/K/A/O (no help overlay yet).
+- [ ] Pack comparison: tailored CV vs master with changes highlighted before approval.
+- [x] Review keyboard shortcuts J/K/A/O, with a help overlay on `?` (and Settings > Keyboard shortcuts).
 - [x] Export Review to CSV in Downloads (Applications export not done).
-- [ ] Persist theme and zoom per window.
-- [ ] Update notice with "what's new" from CHANGELOG.
-- [ ] Onboarding checklist: sign in, add CV, add Gemini key, test scan.
-- [ ] "Copy diagnostics" button: logs + version in one file (no telemetry).
+- [x] Persist theme and zoom per window (kept in `app.json` under `windows.main`, restored at start; the localStorage copy remains a fallback).
+- [x] Update notice with "what's new" from CHANGELOG (shown once after an update; `CHANGELOG.md` is bundled by `job_finder.spec`).
+- [x] Onboarding checklist: sign in, add CV, add Gemini key, test scan (Search page; hide button; test scan = a scan log exists).
+- [x] "Copy diagnostics" button: logs + version in one scrubbed file in Downloads, also copied (no telemetry).
 - [ ] Read-only mobile status page on the website.
 
 ## 6d. Website traffic plan (Hosting: one Hugging Face Space container serves the React build and the FastAPI backend; Supabase for data)

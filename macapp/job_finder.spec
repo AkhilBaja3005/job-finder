@@ -23,7 +23,7 @@ def data_tree(src: Path, dest: str):
 
 
 datas = data_tree(ROOT / "backend", "backend")
-datas += [(str(ROOT / ".env.example"), ".")]
+datas += [(str(ROOT / ".env.example"), "."), (str(ROOT / "CHANGELOG.md"), ".")]
 # The window reads its version from this file. Package metadata can be stale on a dev machine, pyproject.toml is not.
 (ROOT / ".macbuild").mkdir(exist_ok=True)
 (ROOT / ".macbuild" / "VERSION").write_text(VERSION)
