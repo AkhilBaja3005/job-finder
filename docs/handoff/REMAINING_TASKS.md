@@ -72,6 +72,7 @@ Extension and website
 - [ ] View the extension popup and the website Evidence & Risk panel in real Chrome and on the deployed site (only jsdom-tested so far).
 - [ ] Owner: re-run "Publish Chrome Extension" for 3.7.0 after the privacy-policy field is set to `https://www.job-finder.space/privacy.html` and the draft is saved.
 - [ ] "I have this" in the extension: test against the live backend.
+- [x] Extension sign-in (3.8.0): email code and Google in Settings, Sign out, sync code still works. Backend gained `POST /auth/app/poll` (port-less mode of the desktop flow). Tested with Node fakes only. (Still to do by hand: load the unpacked extension in Chrome and sign in once with an email code and once with Google.)
 Quality and ops
 - [x] Smoke test on the hosted container import path (`/app/backend`, no editable install) so PR 190-style crashes fail CI.
 - [x] Uptime check on `/healthz` and the privacy page with an alert.

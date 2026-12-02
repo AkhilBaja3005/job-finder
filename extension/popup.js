@@ -246,12 +246,87 @@ document.addEventListener("DOMContentLoaded", () => {
   // ----------------------------------------------------
   // User & Base URL Sync
   // ----------------------------------------------------
+  // ----------------------------------------------------
+  // Sign in: email code and Google. A sync key still works; the user can switch at any time.
+  // ----------------------------------------------------
+  let currentAuthMode = "sync";
+  let sessionTokenCache = "";
+  const auth = ExtAuth.create({
+    fetch: (...a) => fetch(...a),
+    apiBase: () => API_BASE_URL,
+    storage: chrome.storage.local,
+    tabsCreate: (o) => chrome.tabs.create(o),
+    crypto: window.crypto,
+    btoa: (s) => window.btoa(s),
+  });
+  const $ = (id) => document.getElementById(id);
+  function signInMessage(text, bad) {
+    const el = $("signin-msg");
+    if (!el) return;
+    el.textContent = text || "";
+    el.style.color = bad ? "#f87171" : "#94a3b8";
+  }
+  function renderSignIn(email) {
+    const signedIn = currentAuthMode === "session";
+    if ($("signin-out-view")) $("signin-out-view").style.display = signedIn ? "none" : "block";
+    if ($("signin-in-view")) $("signin-in-view").style.display = signedIn ? "block" : "none";
+    if ($("signin-as")) $("signin-as").textContent = email ? `Signed in as ${email}` : "Signed in";
+    if ($("signout-note")) $("signout-note").textContent = "Signing out ends this session on the server.";
+    if (signedIn && userTokenInput) userTokenInput.value = "";
+  }
+  function afterSignIn(res) {
+    if (!res.ok) { signInMessage(res.message, !res.cancelled); return; }
+    currentAuthMode = "session";
+    chrome.storage.local.get(["userToken"], (items) => {
+      sessionTokenCache = (items.userToken || "").trim();
+      signInMessage("");
+      if ($("signin-code")) $("signin-code").value = "";
+      if ($("signin-code-row")) $("signin-code-row").style.display = "none";
+      renderSignIn(res.email);
+      fetchUserInfo(sessionTokenCache, true);
+    });
+  }
+  async function withBusy(btn, fn) {
+    if (!btn || btn.disabled) return;
+    btn.disabled = true;
+    try { await fn(); } finally { btn.disabled = false; }
+  }
+  if ($("btn-signin-send")) $("btn-signin-send").addEventListener("click", () => withBusy($("btn-signin-send"), async () => {
+    signInMessage("Sending...");
+    const r = await auth.requestCode($("signin-email").value);
+    signInMessage(r.message, !r.ok);
+    if (r.ok && $("signin-code-row")) $("signin-code-row").style.display = "block";
+  }));
+  if ($("btn-signin-verify")) $("btn-signin-verify").addEventListener("click", () => withBusy($("btn-signin-verify"), async () => {
+    signInMessage("Checking...");
+    afterSignIn(await auth.verifyCode($("signin-email").value, $("signin-code").value));
+  }));
+  if ($("btn-signin-google")) $("btn-signin-google").addEventListener("click", () => withBusy($("btn-signin-google"), async () => {
+    signInMessage("Opening Google...");
+    afterSignIn(await auth.signInWithGoogle((m) => signInMessage(m)));
+  }));
+  if ($("btn-signout")) $("btn-signout").addEventListener("click", () => withBusy($("btn-signout"), async () => {
+    await auth.signOut();
+    currentAuthMode = "sync";
+    sessionTokenCache = "";
+    chrome.storage.local.get(["userToken"], (items) => {
+      if (userTokenInput) userTokenInput.value = ExtAuth.normalizeCredential(items.userToken || "");
+      renderSignIn("");
+      if (userInfoCard) userInfoCard.style.display = "none";
+      signInMessage("Signed out.");
+      showToast("Signed out");
+    });
+  }));
+
   function getBaseUrl() {
     return API_BASE_URL;
   }
 
   function getAuthToken() {
-    return (userTokenInput?.value || "").trim().toUpperCase();
+    // A signed-in session has no text in the sync key box: keep the stored session token.
+    const typed = (userTokenInput?.value || "").trim();
+    if (!typed && currentAuthMode === "session" && sessionTokenCache) return sessionTokenCache;
+    return ExtAuth.normalizeCredential(typed);
   }
 
   const extUpdateBanner = document.getElementById("ext-update-banner");
@@ -316,7 +391,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   async function fetchUserInfo(syncKey, showAlert = false) {
-    const key = (syncKey || getAuthToken()).trim().toUpperCase();
+    const key = ExtAuth.normalizeCredential(syncKey || getAuthToken());
     if (!key) {
       if (showAlert) showToast("Set your 6-digit Sync Key in Settings first!");
       return;
@@ -509,16 +584,19 @@ document.addEventListener("DOMContentLoaded", () => {
     const cleanActiveUrl = getCleanUrl(activeTabUrl);
 
     chrome.storage.local.get([
-      "backendUrl", "userToken", "resumeData", "eeoProfile", "noticePeriod",
+      "backendUrl", "userToken", "authMode", "authEmail", "resumeData", "eeoProfile", "noticePeriod",
       "salaryExpectations", "customJdState", "lastPreviewState", "lastAtsAnalysis"
     ], (items) => {
+      currentAuthMode = items && items.authMode === "session" ? "session" : "sync";
+      if (currentAuthMode === "session") sessionTokenCache = (items.userToken || "").trim();
+      renderSignIn(items && items.authEmail);
       const effectiveUrl = (items && items.backendUrl && items.backendUrl.trim()) ? items.backendUrl.trim().replace(/\/+$/, "") : DEFAULT_API_BASE_URL;
       API_BASE_URL = effectiveUrl;
       if (backendUrlInput) backendUrlInput.value = API_BASE_URL;
 
-      const effectiveToken = (items && items.userToken && items.userToken.trim()) ? items.userToken.trim().toUpperCase() : (DEFAULT_SYNC_KEY || "");
+      const effectiveToken = (items && items.userToken && items.userToken.trim()) ? ExtAuth.normalizeCredential(items.userToken) : (DEFAULT_SYNC_KEY || "");
       if (effectiveToken) {
-        if (userTokenInput) userTokenInput.value = effectiveToken;
+        if (userTokenInput && currentAuthMode !== "session") userTokenInput.value = effectiveToken;
         if (!items || !items.userToken) {
           chrome.storage.local.set({ userToken: effectiveToken, backendUrl: API_BASE_URL });
         }
@@ -1642,10 +1720,13 @@ document.addEventListener("DOMContentLoaded", () => {
 
   if (btnSaveSettings) {
     btnSaveSettings.addEventListener("click", () => {
+      const typedKey = (userTokenInput?.value || "").trim();
       const userToken = getAuthToken();
       const backendUrl = (backendUrlInput.value || DEFAULT_API_BASE_URL).trim().replace(/\/+$/, "");
       API_BASE_URL = backendUrl;
-      chrome.storage.local.set({ userToken, backendUrl }, () => {
+      const patch = { userToken, backendUrl };
+      if (typedKey) { patch.authMode = "sync"; patch.authEmail = ""; currentAuthMode = "sync"; sessionTokenCache = ""; renderSignIn(""); }
+      chrome.storage.local.set(patch, () => {
         checkHealth();
         fetchUserInfo(userToken, true);
       });
