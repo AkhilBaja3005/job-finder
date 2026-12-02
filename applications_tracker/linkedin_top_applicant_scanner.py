@@ -123,7 +123,8 @@ async def scan_linkedin_for_top_applicant_jobs(
     seen_job_ids: Set[str] = set()
 
     # Determine Chrome session profile directory
-    user_data_dir = os.path.abspath(os.path.join(BACKEND_DIR, "user_data", "browser_use_chrome_session"))
+    from services.browser_use_agent import _chrome_profile_dir
+    user_data_dir = _chrome_profile_dir(0)       # same profile the scan uses (in the app: the user's data folder)
     os.makedirs(user_data_dir, exist_ok=True)
 
     try:

@@ -12,6 +12,7 @@ import inspect
 import json
 import asyncio
 import subprocess
+import shutil
 import urllib.request
 import urllib.error
 from typing import Optional, Dict, Any, List
@@ -981,10 +982,31 @@ def ensure_persistent_browser(headless: bool = False, port: Optional[int] = None
     return cdp_url
 
 
-def _chrome_profile_dir(generation: int) -> str:
-    """Profile dir for Chrome instance #generation (0 is the original shared profile)."""
-    name = "browser_use_chrome_session" if generation == 0 else f"browser_use_chrome_session_{generation}"
+def _legacy_profile_dir(name: str) -> str:
     return os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "user_data", name))
+
+
+_PROFILE_SKIP = shutil.ignore_patterns("Singleton*", "Cache", "Code Cache", "GPUCache", "GraphiteDawnCache", "ShaderCache", "CacheStorage", "*.lock")
+
+
+def _chrome_profile_dir(generation: int) -> str:
+    """Profile dir for Chrome instance #generation (0 is the original shared profile).
+
+    In the desktop app (JOB_FINDER_ROOT set) it lives in the user's data folder, so sign-ins survive app updates.
+    It used to sit inside the app bundle (backend/user_data), which an update replaces and which a signed app should
+    not write to; a profile found there is copied over once."""
+    name = "browser_use_chrome_session" if generation == 0 else f"browser_use_chrome_session_{generation}"
+    root = os.environ.get("JOB_FINDER_ROOT", "").strip()
+    if not root:
+        return _legacy_profile_dir(name)
+    target = os.path.abspath(os.path.join(root, "user_data", name))
+    legacy = _legacy_profile_dir(name)
+    if not os.path.isdir(target) and legacy != target and os.path.isdir(os.path.join(legacy, "Default")):
+        try:
+            shutil.copytree(legacy, target, ignore=_PROFILE_SKIP, symlinks=True, dirs_exist_ok=True)
+        except Exception as e:  # noqa: BLE001 - a failed copy only means signing in again
+            print(f"[browser-use] Could not move the old Chrome profile: {e}")
+    return target
 
 
 def _count_page_tabs(cdp_url: str) -> Optional[int]:
