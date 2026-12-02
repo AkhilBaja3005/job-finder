@@ -140,7 +140,7 @@ Applied AI/ML engineer with 3+ years of experience building production GenAI and
 
   const state = {
     workspace: "/Users/akhil/Documents/Job Finder", version: "1.9.1", running: false, chrome_found: true,
-    watchlist: ["DeepMind", "Monzo"], app_prefs: { primary_ai: "auto", headless: false, dock_browser: false, tour_done: true },
+    watchlist: ["DeepMind", "Monzo"], app_prefs: { primary_ai: "auto", headless: false, dock_browser: false, notify: true, tour_done: true },
     cloud: { configured: true, connected: true, email: "me@example.com", kind: "google" },
     browser: { ready: !q.has("browser"), installing: false, error: "" },
     boards: { ready: !q.has("fresh"), updated: q.has("fresh") ? "" : "2026-11-27" },
@@ -525,6 +525,8 @@ Applied AI/ML engineer with 3+ years of experience building production GenAI and
     dismiss_onboarding: async () => { state.onboarding.dismissed = true; return { ok: true }; },
     whats_new: async () => (q.has("whatsnew") ? { ok: true, show: true, version: "1.9.11", releases: [{ version: "1.9.11", sections: [{ title: "Added", items: ["Bulk approve with **Undo**", "Shortcuts help on `?`"] }, { title: "Fixed", items: ["Zoom is remembered"] }] }] } : { ok: true, show: false, releases: [] }),
     dismiss_whats_new: async () => ({ ok: true }),
+    get_error_summary: async () => ({ ok: true, days: 7, runs: 9, text: "Last 7 days: 19 sites blocking the scraper, 8 gemini keys dead or rate-limited, 11 timeouts.", top: { key: "blocked", label: "Sites blocking the scraper", count: 19, fix: "Open Settings, Job site sign-ins, and sign in again, or skip the blocked site for a few days." },
+      items: [{ key: "blocked", label: "Sites blocking the scraper", count: 19, fix: "Sign in again or skip the site for a few days." }, { key: "keys", label: "Gemini keys dead or rate-limited", count: 8, fix: "Check GEMINI_API_KEY in Settings." }, { key: "timeouts", label: "Timeouts", count: 11, fix: "Lower Max jobs." }] }),
     read_logs: async (errorsOnly) => {
       const all = ["2026-12-01 09:00:01 INFO started Job Finder 1.9.10", "2026-12-01 09:00:05 INFO scan: 42 found", "2026-12-01 09:00:09 ERROR gemini key rejected (HTTP 403)", "2026-12-01 09:00:10 INFO fallback to keyword scoring", "Traceback (most recent call last):", "  File \"x.py\", line 1", "RuntimeError: LinkedIn 429 cool-down"];
       const lines = all.filter((t) => !errorsOnly || /ERROR|Traceback|Error:/.test(t)).map((text) => ({ file: "app.log", text }));
