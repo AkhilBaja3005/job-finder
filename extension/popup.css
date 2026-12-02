@@ -315,7 +315,8 @@ body {
   width: 100%;
   padding: 9px;
   border-radius: 7px;
-  border: none;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(148, 163, 184, 0.16);
   color: #fff;
   font-weight: 700;
   font-size: 11.5px;

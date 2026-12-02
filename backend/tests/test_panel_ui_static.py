@@ -139,3 +139,8 @@ def test_next_banner_shows_closing_soon():
 def test_preflight_panel_can_be_hidden_and_activity_header_wraps():
     assert 'data-act="toggle-preflight"' in APP_JS and "jf.preflightHidden" in APP_JS
     assert ".act-card .card-head { flex-wrap: wrap" in CSS
+
+
+def test_grounding_audit_handles_questions_that_are_plain_strings():
+    # The agent reports screening questions as plain strings (no answers); they used to render as empty ": " bullets.
+    assert 'typeof q === "string"' in APP_JS and "esc(q.question) + \":</b> \"" not in APP_JS

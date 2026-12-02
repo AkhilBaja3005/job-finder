@@ -154,7 +154,12 @@ document.addEventListener("DOMContentLoaded", () => {
   const btnSaveProfile = document.getElementById("btn-save-profile");
 
   // Tab 3 Elements: Settings
-  const userTokenInput = document.getElementById("user-token");
+  const userTokenInput = document.getElementById("user-token");   // the sync-key box was removed from the page; null-safe everywhere
+  let storedUserToken = "";                                        // the credential in storage (session token or a key synced from the website)
+  try {
+    chrome.storage.local.get(["userToken"], (i) => { storedUserToken = ((i && i.userToken) || "").trim(); });
+    chrome.storage.onChanged.addListener((ch, area) => { if (area === "local" && ch.userToken) storedUserToken = String(ch.userToken.newValue || "").trim(); });
+  } catch (e) { /* not in an extension page */ }
   const customApiKeyInput = document.getElementById("custom-api-key");
   // Optional own LLM key. Kept in chrome.storage.local only; the field never shows the saved value back.
   if (customApiKeyInput) {
@@ -326,7 +331,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // A signed-in session has no text in the sync key box: keep the stored session token.
     const typed = (userTokenInput?.value || "").trim();
     if (!typed && currentAuthMode === "session" && sessionTokenCache) return sessionTokenCache;
-    return ExtAuth.normalizeCredential(typed);
+    return ExtAuth.normalizeCredential(typed || storedUserToken);
   }
 
   const extUpdateBanner = document.getElementById("ext-update-banner");
