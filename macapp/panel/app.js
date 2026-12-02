@@ -1157,23 +1157,34 @@
     if (S.view === "apply") renderApply();
   }
 
+  function auditOpen() { try { return localStorage.getItem("jf.auditHidden") !== "1"; } catch (_) { return true; } }
   function groundingAuditHtml(rows) {
     if (!rows || !rows.length) return "";
-    return '<section class="card card-pad"><div class="card-head" style="padding:0 0 12px;margin-bottom:12px"><h2>Grounding audit &amp; form questions</h2></div><div class="audit-list">' +
-      rows.map((r) => {
+    const open = auditOpen();
+    const need = rows.filter((r) => !(r.grounding || {}).verified).length;
+    const cardHead = '<div class="card-head audit-card-head"><h2>Grounding audit &amp; form questions</h2><div class="audit-actions">' +
+      '<button class="btn quiet" data-act="toggle-audit" aria-expanded="' + open + '" aria-controls="audit-body">' + (open ? "Hide" : "Show") + "</button>" +
+      '<button class="btn quiet" data-act="clear-audit">Clear</button></div></div>';
+    if (!open) {
+      return '<section class="card card-pad">' + cardHead + '<div class="audit-summary">' + esc(plural(rows.length, "job")) + ", " + (need ? need + " need a check" : "all verified") + "</div></section>";
+    }
+    const openSet = S.apply.openAudit || (S.apply.openAudit = new Set());
+    return '<section class="card card-pad">' + cardHead + '<div class="audit-list" id="audit-body">' +
+      rows.map((r, i) => {
         const g = r.grounding || {};
         const qs = r.questions || [];
-        return '<div class="audit-card">' +
-          '<div class="audit-head"><b>' + esc(r.role) + " @ " + esc(r.company) + "</b>" +
+        const isOpen = openSet.has(i);
+        const rowHead = '<button class="audit-toggle" data-act="toggle-audit-job" data-audit-job="' + i + '" aria-expanded="' + isOpen + '">' +
+          '<span class="audit-chev" aria-hidden="true">' + (isOpen ? "▾" : "▸") + "</span><b>" + esc(r.role) + " @ " + esc(r.company) + "</b>" +
           badge(g.verified ? "Verified" : "Needs check", g.verified ? "good" : "warn") +
-          '<span class="num" style="font-size:12px;color:var(--text-2)">' + (g.answered_from_profile || 0) + " answered from profile</span></div>" +
-          '<div class="audit-meta">' +
+          '<span class="num" style="font-size:12px;color:var(--text-2)">' + (g.answered_from_profile || 0) + " answered from profile</span></button>";
+        const body = isOpen ? '<div class="audit-meta">' +
             (g.no_data && g.no_data.length ? "<span>No data: " + esc(g.no_data.join(", ")) + "</span>" : "") +
             (g.stopped && g.stopped.length ? "<span>Stopped: " + esc(g.stopped.join(", ")) + "</span>" : "") +
             (g.ungrounded && g.ungrounded.length ? '<span style="color:var(--bad)">Ungrounded: ' + esc(g.ungrounded.join(", ")) + "</span>" : "") +
           "</div>" +
-          (qs.length ? '<ul class="audit-qs">' + qs.map((q) => { const text = typeof q === "string" ? q : (q && q.question) || ""; return text ? "<li>" + esc(text) + (q && q.answer ? " <b>→</b> " + esc(q.answer) : "") + "</li>" : ""; }).join("") + "</ul>" : "") +
-          "</div>";
+          (qs.length ? '<ul class="audit-qs">' + qs.map((q) => { const text = typeof q === "string" ? q : (q && q.question) || ""; return text ? "<li>" + esc(text) + (q && q.answer ? " <b>→</b> " + esc(q.answer) : "") + "</li>" : ""; }).join("") + "</ul>" : "") : "";
+        return '<div class="audit-card">' + rowHead + body + "</div>";
       }).join("") + "</div></section>";
   }
 
@@ -2061,6 +2072,13 @@
         if (r && r.ok) toast("Opened the scan browser. Sign in there, then press Check again.");
         else toast((r && r.error) || "Could not open the scan browser.", "bad");
         return;
+      }
+      case "toggle-audit": { try { localStorage.setItem("jf.auditHidden", auditOpen() ? "1" : ""); } catch (_) {} renderApply(); return; }
+      case "clear-audit": { S.apply.results = []; S.apply.openAudit = new Set(); renderApply(); return; }
+      case "toggle-audit-job": {
+        const set = S.apply.openAudit || (S.apply.openAudit = new Set()), i = Number(d.auditJob);
+        if (set.has(i)) set.delete(i); else set.add(i);
+        renderApply(); return;
       }
       case "toggle-preflight": { try { localStorage.setItem("jf.preflightHidden", pfOpen() ? "1" : ""); } catch (_) {} refreshHealthUi(); return; }
       case "recheck": { S.health.preflight = null; refreshHealthUi(); await loadPreflight(); return; }
