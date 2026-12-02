@@ -16,7 +16,7 @@
     }
 
     async function wrapped(input, init) {
-      if (!targetsServer(input)) return realFetch(input, init);
+      if (!targetsServer(input) || (init && init.noBusyRetry)) return realFetch(input, init);
       let res = await realFetch(input, init);
       for (let i = 0; (res.status === 429 || res.status === 503) && i < opts.delays.length; i++) {
         const retryAfter = Number(res.headers && res.headers.get && res.headers.get("Retry-After")) * 1000;

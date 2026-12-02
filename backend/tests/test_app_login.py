@@ -202,3 +202,59 @@ def test_sync_code_detection():
     assert not app_auth.is_sync_code("ABC12") and not app_auth.is_sync_code("A" * 13)
     assert not app_auth.is_sync_code("11111111-2222-3333-4444-555555555555") and not app_auth.is_sync_code(None)
     assert app_auth.email_matches({"email": "A@b.co"}, " a@B.co ") and not app_auth.email_matches({"email": ""}, "") and not app_auth.email_matches({"email": "a@b.co"}, None)
+
+
+# ── poll mode (browser extension: no port to come back to) ───────────────────────
+def test_poll_mode_waits_then_hands_over_the_token_once():
+    login_id = app_login.begin(CHALLENGE, None, STATE)
+    assert app_login.poll(login_id, VERIFIER) == app_login.PENDING
+    assert app_login.complete(login_id, "session-token") == app_login.POLL_DONE
+    assert app_login.poll(login_id, VERIFIER) == "session-token"
+    assert app_login.poll(login_id, VERIFIER) is None                      # used up
+
+
+def test_poll_mode_wrong_verifier_gets_nothing_and_burns_the_code():
+    login_id = app_login.begin(CHALLENGE, None, STATE)
+    app_login.complete(login_id, "session-token")
+    assert app_login.poll(login_id, "x" * 43) is None
+    assert app_login.poll(login_id, VERIFIER) is None
+
+
+def test_poll_unknown_expired_or_loopback_sign_ins_return_none():
+    assert app_login.poll("nope", VERIFIER) is None
+    assert app_login.poll(123, VERIFIER) is None
+    loopback = app_login.begin(CHALLENGE, 51234, STATE)
+    assert app_login.poll(loopback, VERIFIER) is None                      # the desktop flow cannot be polled
+    login_id = app_login.begin(CHALLENGE, None, STATE, now=1000)
+    assert app_login.poll(login_id, VERIFIER, now=1000 + app_login.BEGIN_TTL + 1) is None
+
+
+def test_poll_endpoint_end_to_end(monkeypatch):
+    monkeypatch.setattr(auth_routes, "exchange_google_code_for_email", lambda code, redirect_uri: ("me@example.com", None))
+    monkeypatch.setattr(auth_routes, "create_or_get_user", lambda email, picture: {"id": 7, "email": email})
+    monkeypatch.setattr(auth_routes, "create_session", lambda uid: "11111111-2222-3333-4444-555555555555")
+
+    async def fake_user(token):
+        return {"id": 7, "email": "me@example.com"} if token == "11111111-2222-3333-4444-555555555555" else None
+
+    monkeypatch.setattr(auth_routes, "async_get_user_by_token", fake_user)
+    begun = client.post("/auth/app/begin", json={"challenge": CHALLENGE, "state": STATE})
+    assert begun.status_code == 200
+    login_id = begun.json()["login_id"]
+    assert login_id in begun.json()["login_url"]
+    assert client.post("/auth/app/poll", json={"login_id": login_id, "verifier": VERIFIER}).json() == {"status": "pending"}
+    back = client.get("/auth/callback", params={"code": "g", "state": f"/app/login-done?cid={login_id}"})
+    assert back.status_code == 200 and "extension" in back.text and "token" not in back.text.lower().replace("tokens", "")
+    done = client.post("/auth/app/poll", json={"login_id": login_id, "verifier": VERIFIER})
+    assert done.json() == {"status": "ok", "token": "11111111-2222-3333-4444-555555555555", "email": "me@example.com"}
+    assert client.post("/auth/app/poll", json={"login_id": login_id, "verifier": VERIFIER}).status_code == 401
+
+
+def test_poll_endpoint_rejects_a_dead_session(monkeypatch):
+    async def no_user(token):
+        return None
+
+    monkeypatch.setattr(auth_routes, "async_get_user_by_token", no_user)
+    login_id = app_login.begin(CHALLENGE, None, STATE)
+    app_login.complete(login_id, "tok")
+    assert client.post("/auth/app/poll", json={"login_id": login_id, "verifier": VERIFIER}).status_code == 401

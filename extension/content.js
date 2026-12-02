@@ -1339,7 +1339,7 @@
       if (event.source !== window || !SYNC_TRUSTED_ORIGINS.includes(event.origin)) return;
       if (event.data && event.data.type === "SYNC_JOB_FINDER_KEY" && event.data.syncKey) {
         if (isRuntimeValid() && chrome.storage && chrome.storage.local) {
-          chrome.storage.local.set({ userToken: event.data.syncKey }, () => {
+          chrome.storage.local.set({ userToken: event.data.syncKey, authMode: "sync", authEmail: "" }, () => {
             if (chrome.runtime.lastError) return;
             window.postMessage({ type: "SYNC_JOB_FINDER_KEY_SUCCESS", syncKey: event.data.syncKey }, event.origin);
           });

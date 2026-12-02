@@ -313,6 +313,26 @@
   <!-- TAB 3: SETTINGS                                          -->
   <!-- ======================================================== -->
   <div id="tab-settings" class="tab-pane">
+    <div class="card" id="signin-card">
+      <div style="font-size: 10px; font-weight: 700; color: #38bdf8; text-transform: uppercase; margin-bottom: 6px;">Account:</div>
+      <div id="signin-out-view">
+        <input type="email" id="signin-email" class="form-control" autocomplete="email" placeholder="you@example.com">
+        <button id="btn-signin-send" class="btn btn-primary" style="margin-top: 6px;">Email me a code</button>
+        <div id="signin-code-row" style="display: none; margin-top: 6px;">
+          <input type="text" id="signin-code" class="form-control" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6-digit code">
+          <button id="btn-signin-verify" class="btn btn-primary" style="margin-top: 6px;">Sign in</button>
+        </div>
+        <button id="btn-signin-google" class="btn" style="margin-top: 6px;">Continue with Google</button>
+        <div id="signin-msg" role="status" aria-live="polite" style="font-size: 10px; color: #94a3b8; margin-top: 6px; min-height: 12px;"></div>
+        <div style="font-size: 9px; color: #94a3b8; margin-top: 4px;">Or use a sync key below. Either one works.</div>
+      </div>
+      <div id="signin-in-view" style="display: none;">
+        <div id="signin-as" style="font-size: 11px; font-weight: 800; color: #34d399;">Signed in</div>
+        <button id="btn-signout" class="btn" style="margin-top: 6px;">Sign out</button>
+        <div id="signout-note" style="font-size: 9px; color: #94a3b8; margin-top: 4px;"></div>
+      </div>
+    </div>
+
     <div class="card">
       <div style="font-size: 10px; font-weight: 700; color: #38bdf8; text-transform: uppercase; margin-bottom: 6px;">Extension Sync Key:</div>
       <input type="text" id="user-token" class="form-control" style="font-weight: 700; color: #38bdf8; text-transform: uppercase;" placeholder="Paste Sync Key from Dashboard (e.g. GABY48)">
@@ -352,6 +372,7 @@
   <div id="popup-toast" class="toast"></div>
 
   <script src="busy_retry.js"></script>
+  <script src="ext_auth.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

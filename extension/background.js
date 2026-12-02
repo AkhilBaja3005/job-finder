@@ -112,7 +112,7 @@ chrome.runtime.onMessageExternal.addListener((request, sender, sendResponse) => 
     return false;
   }
   if (request.action === "SYNC_USER_KEY" && request.syncKey) {
-    chrome.storage.local.set({ userToken: request.syncKey }, () => {
+    chrome.storage.local.set({ userToken: request.syncKey, authMode: "sync", authEmail: "" }, () => {
       sendResponse({ success: true, syncedKey: request.syncKey });
     });
     return true;

@@ -115,6 +115,8 @@ async def auth_callback(code: str, request: Request, state: Optional[str] = None
             target = app_login.complete(login_id, token)
             if not target:
                 return HTMLResponse("<h3>This sign-in link has expired.</h3><p>Go back to Job Finder and click Sign in again.</p>", status_code=400)
+            if target == app_login.POLL_DONE:
+                return HTMLResponse("<h3>Signed in.</h3><p>You can close this tab and go back to the Job Finder extension.</p>")
             return RedirectResponse(url=target, status_code=302)
 
         # /oauth/* pages are served by this backend, not the SPA dev server
@@ -390,8 +392,13 @@ async def user_me(authorization: Optional[str] = Header(None), x_account_email: 
 
 class AppLoginBegin(BaseModel):
     challenge: str
-    port: int
+    port: Optional[int] = None   # none = poll mode (browser extension)
     state: str
+
+
+class AppLoginPoll(BaseModel):
+    login_id: str
+    verifier: str
 
 
 class AppLoginExchange(BaseModel):
@@ -422,7 +429,7 @@ async def app_login_begin(payload: AppLoginBegin, request: Request):
     forwarded_proto = request.headers.get("x-forwarded-proto", request.url.scheme)
     forwarded_host = request.headers.get("x-forwarded-host", request.headers.get("host", str(request.base_url.netloc)))
     base_url = f"{forwarded_proto}://{forwarded_host}".rstrip("/")
-    return {"login_url": f"{base_url}/auth/url?redirect_to={quote('/app/login-done?cid=' + login_id, safe='')}"}
+    return {"login_url": f"{base_url}/auth/url?redirect_to={quote('/app/login-done?cid=' + login_id, safe='')}", "login_id": login_id}
 
 
 @router.post("/auth/app/exchange")
@@ -434,6 +441,19 @@ async def app_login_exchange(payload: AppLoginExchange):
     if not token or not user or not user.get("id") or str(user["id"]).startswith("guest_"):
         raise HTTPException(status_code=401, detail="The sign-in code is not valid or has expired")
     return {"token": token, "email": user.get("email")}
+
+
+@router.post("/auth/app/poll")
+async def app_login_poll(payload: AppLoginPoll):
+    """The browser extension waits here for a sign-in it started without a port. Pending until Google is done."""
+    from services import app_login
+    result = app_login.poll(payload.login_id, payload.verifier)
+    if result == app_login.PENDING:
+        return {"status": "pending"}
+    user = await async_get_user_by_token(result) if result else None
+    if not result or not user or not user.get("id") or str(user["id"]).startswith("guest_"):
+        raise HTTPException(status_code=401, detail="The sign-in is not valid or has expired")
+    return {"status": "ok", "token": result, "email": user.get("email")}
 
 
 @router.post("/auth/app/revoke")
