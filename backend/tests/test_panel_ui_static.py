@@ -171,3 +171,14 @@ def test_compare_and_prep_tabs_are_laid_out_as_cards():
 
 def test_watchlist_badge_and_button_are_spaced():
     assert "#c-watch" in CSS and "gap: 10px" in CSS.split("#c-watch", 1)[1][:120]
+
+
+def test_grounding_audit_card_is_collapsible():
+    for token in ("toggle-audit", "clear-audit", "toggle-audit-job", "jf.auditHidden", "openAudit", "data-audit-job"):
+        assert token in APP_JS
+    fn = APP_JS.split("function groundingAuditHtml(rows) {")[1].split("function renderApply()")[0]
+    assert "aria-expanded" in fn and "isOpen ?" in fn
+    # questions only render for expanded jobs
+    assert fn.index("const body = isOpen") < fn.index("audit-qs")
+    assert "data-key" not in fn
+    assert ".audit-toggle" in CSS
