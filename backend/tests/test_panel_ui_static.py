@@ -167,3 +167,7 @@ def test_compare_and_prep_tabs_are_laid_out_as_cards():
         assert cls in APP_JS
     for sel in (".cmp-row", ".cmp-tag", ".slot-form", ".prep-q", ".prep-tag"):
         assert sel in CSS
+
+
+def test_watchlist_badge_and_button_are_spaced():
+    assert "#c-watch" in CSS and "gap: 10px" in CSS.split("#c-watch", 1)[1][:120]

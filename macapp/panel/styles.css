@@ -571,3 +571,6 @@ li.cmp-row.cmp-moved { opacity: 1; }
 /* Demo mode banner */
 .demo-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 18px; background: var(--warn-soft); border-bottom: .5px solid var(--border, rgba(0,0,0,.12)); font-size: 12.5px; }
 .demo-banner[hidden] { display: none; }
+
+/* Settings rows that wrap a badge and a button in one span (company watchlist): space them like the other rows. */
+#c-watch { display: inline-flex; align-items: center; gap: 10px; }
