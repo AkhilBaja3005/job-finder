@@ -1511,8 +1511,36 @@ def test_chrome_logins_reads_sign_in_cookies_not_file_size(tmp_path, monkeypatch
     assert got["signed_in"] is True and got["sites"] == ["LinkedIn", "Google"] and "LinkedIn" in got["detail"]
 
 
-def test_scan_profile_dirs_start_with_the_backend_the_app_runs():
+def test_scan_profile_dirs_also_cover_the_backend_the_app_runs():
     import scan_panel, services
     from pathlib import Path
-    first = scan_panel._scan_profile_dirs(Path("/tmp"))[0]
-    assert first == Path(list(services.__path__)[0]).resolve().parent / "user_data" / "browser_use_chrome_session"
+    dirs = scan_panel._scan_profile_dirs(Path("/tmp"))
+    assert Path(list(services.__path__)[0]).resolve().parent / "user_data" / "browser_use_chrome_session" in dirs
+
+
+def test_scan_chrome_profile_lives_in_the_data_folder_and_old_profile_is_copied(tmp_path, monkeypatch):
+    from services import browser_use_agent as bua
+    legacy = tmp_path / "bundle" / "backend" / "user_data" / "browser_use_chrome_session"
+    (legacy / "Default").mkdir(parents=True)
+    (legacy / "Default" / "Cookies").write_bytes(b"c")
+    (legacy / "SingletonLock").write_text("x")
+    (legacy / "Default" / "Cache").mkdir()
+    monkeypatch.setattr(bua, "_legacy_profile_dir", lambda name: str(legacy.parent / name))
+    data = tmp_path / "AppSupport"
+    # no JOB_FINDER_ROOT (command line): the old place
+    monkeypatch.delenv("JOB_FINDER_ROOT", raising=False)
+    assert bua._chrome_profile_dir(0) == str(legacy)
+    # in the app: the data folder, with the old sign-ins copied once, without lock or cache files
+    monkeypatch.setenv("JOB_FINDER_ROOT", str(data))
+    got = bua._chrome_profile_dir(0)
+    assert got == str(data / "user_data" / "browser_use_chrome_session")
+    assert (data / "user_data" / "browser_use_chrome_session" / "Default" / "Cookies").read_bytes() == b"c"
+    assert not (data / "user_data" / "browser_use_chrome_session" / "SingletonLock").exists()
+    assert not (data / "user_data" / "browser_use_chrome_session" / "Default" / "Cache").exists()
+    # a second Chrome gets its own folder name
+    assert bua._chrome_profile_dir(2).endswith("browser_use_chrome_session_2")
+
+
+def test_preflight_looks_in_the_data_folder_first(tmp_path):
+    import scan_panel
+    assert scan_panel._scan_profile_dirs(tmp_path)[0] == tmp_path / "user_data" / "browser_use_chrome_session"

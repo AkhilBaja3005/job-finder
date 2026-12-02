@@ -364,10 +364,14 @@ LOGIN_COOKIES = {
 def _scan_profile_dirs(ws: Path) -> List[Path]:
     """Folders that can hold the scan browser's profile: the one the scan itself uses first, then guesses."""
     session = Path("user_data") / "browser_use_chrome_session"
-    dirs: List[Path] = []
+    dirs: List[Path] = [ws / session]          # where the app keeps it now (browser_use_agent._chrome_profile_dir with JOB_FINDER_ROOT)
     try:
         import services
         dirs.append(Path(list(services.__path__)[0]).resolve().parent / session)   # the backend the app runs: same as browser_use_agent._chrome_profile_dir(0)
+    except Exception:
+        pass
+    try:                                       # the packaged app's own folder, where older versions kept it
+        dirs.append(Path(sys.executable).resolve().parent.parent / "Frameworks" / "backend" / session)
     except Exception:
         pass
     dirs += [Path(__file__).resolve().parent.parent / "backend" / session, Path(__file__).resolve().parent / "backend" / session, ws / "backend" / session, ws / session]
