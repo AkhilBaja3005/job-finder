@@ -165,13 +165,13 @@ def logs_dir() -> Path:
     return Path(override) / "logs" if override else platform_support.logs_base(APP_NAME)
 
 
-APP_PREF_KEYS = ("primary_ai", "headless", "tour_done", "dock_browser", "daily_cap")
+APP_PREF_KEYS = ("primary_ai", "headless", "tour_done", "dock_browser", "daily_cap", "notify")
 
 
 def load_app_prefs() -> Dict[str, Any]:
     cfg = load_app_config()
     return {"primary_ai": cfg.get("primary_ai", "auto"), "headless": bool(cfg.get("headless", False)),
-            "dock_browser": bool(cfg.get("dock_browser", False)),
+            "dock_browser": bool(cfg.get("dock_browser", False)), "notify": bool(cfg.get("notify", True)),
             "tour_done": bool(cfg.get("tour_done")) or os.environ.get("JOB_FINDER_APP_SELFTEST") == "1"}
 
 
@@ -1472,6 +1472,25 @@ def disconnect_mailbox(ws: Path) -> Dict[str, Any]:
     return {"ok": True}
 
 
+def _alert_replies(ws: Path, changes: List[Dict[str, str]]) -> None:
+    """A system notification for real replies, unless the owner turned notifications off. Never an error."""
+    try:
+        if load_app_prefs()["notify"]:
+            import alerts
+            alerts.notify_replies(ws, changes, notify)
+    except Exception:  # noqa: BLE001
+        log.debug("reply notification skipped", exc_info=True)
+
+
+def _alert_closing(ws: Path, rows: List[Dict[str, Any]]) -> None:
+    try:
+        if load_app_prefs()["notify"]:
+            import alerts
+            alerts.notify_closing(ws, rows, count_closing_soon, notify)
+    except Exception:  # noqa: BLE001
+        log.debug("closing notification skipped", exc_info=True)
+
+
 def check_replies(ws: Path) -> Dict[str, Any]:
     """Reads the last 30 days of the inbox, and moves matching applications to Replied, Interview, Rejected or Offer."""
     env = read_env(ws)
@@ -1484,6 +1503,7 @@ def check_replies(ws: Path) -> Dict[str, Any]:
         changes = find_updates(read_tracker(ws, 5000), messages)
     except Exception as exc:
         return {"ok": False, "error": f"Could not read the mailbox: {str(exc)[:100]}"}
+    _alert_replies(ws, changes)
     from applications_tracker import lifecycle
     split = lifecycle.queue_or_apply(ws, changes)       # the first few moves wait for the owner's yes
     applied = [c for c in split["apply"] if set_application_stage(ws, c["url"], c["stage"]).get("ok")]
@@ -1952,6 +1972,8 @@ class Api:
             approved = len(active_approved)
             applied = sum(1 for r in scanned_rows if str(r.get("Applied") or "No") == "Yes" or str(r.get("Status") or "") == "Applied")
             closing_soon = count_closing_soon(scanned_rows)
+            if closing_soon:
+                _alert_closing(ws, scanned_rows)
         counts = {
             "scanned": scanned, "approved": approved, "packs_ready": packs_ready,
             "needs_signoff": needs_signoff, "ready_to_apply": ready_to_apply, "applied": applied, "closing_soon": closing_soon,
@@ -3060,6 +3082,11 @@ class Api:
         config["seen_version"] = _app_version()
         save_app_config(config)
         return {"ok": True}
+
+    def get_error_summary(self) -> Dict[str, Any]:
+        """Problems counted in the last 7 days of scan logs (read only, scrubbed)."""
+        import alerts
+        return {"ok": True, **alerts.error_summary(logs_dir(), scrub=redact)}
 
     def read_logs(self, errors_only: bool = False) -> Dict[str, Any]:
         return {"ok": True, **polish.read_logs(logs_dir(), bool(errors_only))}

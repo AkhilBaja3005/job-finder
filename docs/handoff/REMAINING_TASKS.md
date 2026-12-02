@@ -39,6 +39,7 @@ Owner: **Agent** = a coding agent can do it. **Owner** = needs the repository ow
 ## 5. Real-device checks (Owner)
 - [ ] Mac and Windows: the LaTeX editor with Wi-Fi off (Documents, Tailored CV, LaTeX source, Compile preview).
 - [ ] The Chrome dock (Run, Advanced, "Dock beside this window"), the live view on the Run page, Windows run-finished notifications.
+- [x] Desktop notifications for real mailbox replies and jobs closing within 3 days (Settings toggle, default on; `macapp/alerts.py`), plus a "Last 7 days" error summary from the scan logs on Settings. Owner: check the Settings card in the real app (UI not yet checked in the dev page).
 - [ ] Signed build: Apple Developer account ($99 a year), then add the signing secrets listed in `macapp/README.md`; the nested `tectonic` binary is signed before the app by `build_mac.sh`.
 - [ ] Rotate the Hugging Face token and the Supabase publishable key; clean the two `.env` files; decide `JOB_FINDER_DISABLE_GUARDRAILS`.
 

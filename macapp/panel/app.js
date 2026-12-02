@@ -303,6 +303,7 @@
     if (view === "apply") loadApply();
     if (view === "apps" && S.apps.rows === null) loadApps();
     if (view === "settings" && S.sched === undefined) loadSchedule();
+    if (view === "settings") loadErrorSummary();
     refreshNextStep();
   }
 
@@ -1331,6 +1332,19 @@
       '<div class="gate-fine">We only receive your name and email from Google. Your API keys and resume file stay on this computer.</div></div>';
   }
   async function loadSchedule() { const r = await call("schedule_status"); if (r && r.ok) { S.sched = r; if (S.view === "settings") renderSettings(); } }
+  async function loadErrorSummary() { const r = await call("get_error_summary"); if (r && r.ok) { S.errSum = r; if (S.view === "settings") renderSettings(); } }
+  function notifyRowsHtml(i, row) {
+    const on = (i.app_prefs || {}).notify !== false, e = S.errSum;
+    const sw = '<span class="switch"><input type="checkbox" id="f-notify" aria-label="Desktop notifications"' + (on ? " checked" : "") + "><i></i></span>";
+    let body = "Reading the logs…";
+    if (e) {
+      body = esc(e.text) + (e.top ? " Most common: " + esc(e.top.label) + ". " + esc(e.top.fix) : "");
+      if (e.items.length) body += "<ul>" + e.items.map((x) => "<li>" + esc(x.count + " × " + x.label + ". " + x.fix) + "</li>").join("") + "</ul>";
+    }
+    return '<div class="sect-title">Notifications and problems</div><section class="card">' +
+      row("Desktop notifications", "A system notification when a real reply arrives (not receipts) and when a job closes within 3 days.", sw) +
+      row("Last 7 days", body, "", "error-summary") + "</section>";
+  }
   function renderSettings() {
     const i = S.info; if (!i) { $("#view").innerHTML = head("Settings", "") + '<div class="scroll"><div class="skeleton"></div></div>'; return; }
     const br = i.browser, cl = i.cloud || {}, mb = i.mailbox || {}, pp = i.portal_password || {};
@@ -1366,6 +1380,7 @@
         row("Company watchlist", (i.watchlist && i.watchlist.length) ? "Alerts you when a scan finds a role at: " + esc(i.watchlist.join(", ")) + "." : "Name companies you most want to work for. A scan alerts you when one of them has a new role.", '<span id="c-watch">' + ((i.watchlist && i.watchlist.length) ? badge(i.watchlist.length + " watched", "accent") : badge("None")) + '<button class="btn" data-act="edit-watchlist">Edit…</button></span>') +
         row("Company boards index", (i.boards && i.boards.indexing) ? (i.boards.total ? "Indexing company boards: " + i.boards.done + " / " + i.boards.total + "…" : "Indexing company boards in the background…") : (i.boards && i.boards.ready) ? "Indexed local Greenhouse/Lever/Ashby boards (updated " + esc(i.boards.updated) + ")." : "Not built yet. Indexes ~8,500 company boards for fast direct-link searches.", ((i.boards && i.boards.indexing) ? badge("Indexing", "accent") : (i.boards && i.boards.ready) ? badge("Ready", "good") : badge("Not built")) + '<button class="btn" data-act="refresh-boards"' + ((i.boards && i.boards.indexing) ? " disabled" : "") + ">" + icon("refresh") + "Refresh</button>") +
       "</section>" +
+      notifyRowsHtml(i, row) +
       '<div class="sect-title">About</div><section class="card">' +
         row("Job Finder " + esc(i.version), S.update && S.update.newer ? "Version " + esc(S.update.latest) + " is available." : S.update ? "You are up to date." : "Check for a newer version.", '<button class="btn" data-act="check-update">Check for updates</button>' + (S.update && S.update.newer ? '<button class="btn primary" data-url="' + esc(S.update.url) + '">Download</button>' : "")) +
         row("Guided tour", "A short walk through the staged workflow.", '<button class="btn" data-act="start-tour">Take the tour</button>') +
@@ -1485,6 +1500,7 @@
       renderDocuments(); return;
     }
     if (t.id === "f-ai") { S.form.primary_ai = t.value; call("save_app_prefs", { primary_ai: t.value }); }
+    else if (t.id === "f-notify") { S.info.app_prefs = Object.assign({}, S.info.app_prefs, { notify: t.checked }); call("save_app_prefs", { notify: t.checked }); }
     else if (t.id === "f-headless") { S.form.headless = t.checked; call("save_app_prefs", { headless: t.checked }); }
     else if (t.id === "f-score-all") { S.form.score_all = t.checked; }
     else if (t.id === "ap-headless") { S.apply.headless = t.checked; }
