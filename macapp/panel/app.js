@@ -239,6 +239,7 @@
     if (c.needs_signoff) bits.push(c.needs_signoff + " need sign-off");
     if (c.ready_to_apply) bits.push(c.ready_to_apply + " ready");
     if (c.applied) bits.push(c.applied + " applied");
+    if (c.closing_soon) bits.push(c.closing_soon + " closing within 3 days");
     const showBtn = ns.button && ns.goto && ns.goto !== S.view;
     return up + '<div class="next-banner' + (ns.stage === "done" ? " done" : "") + '" role="region" aria-label="Next step">' +
       '<span class="nb-dot"></span>' +
@@ -695,10 +696,9 @@
         '<select class="select" id="rev-terms" aria-label="Pay and sponsorship filter" style="width:auto">' +
           [["", "Any pay or visa"], ["watch", "Watchlist companies"], ["nosponsor", "Hide 'No sponsorship'"], ["sponsor", "Sponsors only"], ["salary", "Pay stated"]].map(([v, l]) => '<option value="' + v + '"' + (rv.terms === v ? " selected" : "") + ">" + l + "</option>").join("") + "</select>" +
         '<div style="margin-left:auto;display:flex;gap:8px">' +
-          '<button class="btn" data-act="export-jobs" title="Save this list as a CSV in Downloads">Export CSV</button>' +
-          '<button class="btn" data-act="bulk-approve" title="Approve every pending job on one platform and/or only Core matches">Bulk approve…</button>' +
-          '<button class="btn" data-act="approve-selected"' + (rv.selected.size ? "" : " disabled") + ">Approve selected</button>" +
-          '<button class="btn" data-act="revoke-selected"' + (rv.selected.size ? "" : " disabled") + ">Revoke selected</button>" +
+          '<button class="btn quiet" data-act="export-jobs" title="Save this list as a CSV in Downloads">Export CSV</button>' +
+          '<button class="btn quiet" data-act="bulk-approve" title="Approve every pending job on one platform and/or only Core matches">Bulk approve…</button>' +
+          (rv.selected.size ? '<span class="sel-count" role="status">' + rv.selected.size + ' selected</span><button class="btn" data-act="approve-selected">Approve</button><button class="btn" data-act="revoke-selected">Revoke</button>' : "") +
         "</div>" +
       "</div>" +
       bulkUndoHtml() + droppedHtml() +
@@ -736,8 +736,8 @@
           "<td>" + (j.match ? badge(j.match, matchKind) : "—") + "</td>" +
           '<td><span class="score num"><span class="bar"><i style="width:' + Math.min(100, fit) + '%"></i></span>' + fit + "%" + (j.scored_by ? '<span class="src' + (j.scored_by === "AI" ? " ai" : "") + '">' + esc(j.scored_by) + "</span>" : "") + "</span>" +
             (j.scored_reason ? '<div class="why-kw" title="' + esc(j.scored_reason) + '">' + esc(j.scored_by || "Keyword") + ": " + esc(j.scored_reason) + "</div>" : "") + "</td>" +
-          '<td class="num">' + (j.salary ? esc(j.salary) : "—") + "</td>" +
-          "<td>" + (j.sponsorship ? badge(j.sponsorship, j.sponsorship === "No sponsorship" ? "warn" : "good") : "") + (j.uk_sponsor === "Yes" ? badge("UK licensed", "good") : "") + (j.sponsorship || j.uk_sponsor === "Yes" ? "" : "—") + "</td>" +
+          '<td class="num pay">' + (j.salary ? esc(j.salary) : "—") + "</td>" +
+          '<td class="visa">' + (j.sponsorship ? badge(j.sponsorship, j.sponsorship === "No sponsorship" ? "warn" : "good") : "") + (j.uk_sponsor === "Yes" ? badge("UK licensed", "good") : "") + (j.sponsorship || j.uk_sponsor === "Yes" ? "" : "—") + "</td>" +
           '<td class="num">' + (j.closing ? esc(j.closing) + (daysToClose(j) !== null && daysToClose(j) >= 0 && daysToClose(j) <= 3 ? " " + badge(daysToClose(j) === 0 ? "Today" : daysToClose(j) + "d left", "warn") : "") : "—") + "</td>" +
           "<td>" + badge(j.approved ? "Approved" : "Pending", j.approved ? "good" : "") + "</td>" +
           '<td class="acts">' +
@@ -2181,10 +2181,10 @@
     const names = [...new Set((S.review.jobs || []).filter((j) => !j.approved).map((j) => j.platform).filter(Boolean))].sort();
     const choice = await dialog({
       title: "Bulk approve", confirm: "Approve",
-      body: '<p class="help">Approves every pending job that matches. You can undo it right after.</p>' +
+      body: '<div class="bulk-form"><p class="help">Approves every pending job that matches. You can undo it right after.</p>' +
         '<div class="field"><label class="label" for="bulk-platform">Platform</label><select class="select" id="bulk-platform"><option value="">All platforms</option>' + names.map((n) => '<option value="' + esc(n) + '">' + esc(n) + "</option>").join("") + "</select></div>" +
         '<label class="check-inline"><input type="checkbox" id="bulk-core"> Core matches only</label>' +
-        '<p class="help" id="bulk-count" aria-live="polite">' + plural(bulkCandidates("", false).length, "job") + " will be approved.</p>",
+        '<p class="bulk-count" id="bulk-count" aria-live="polite">' + plural(bulkCandidates("", false).length, "job") + " will be approved.</p></div>",
       collect: (w) => ({ platform: $("#bulk-platform", w).value, core: $("#bulk-core", w).checked }),
     });
     if (!choice) return;
