@@ -1,6 +1,7 @@
 const DEFAULT_API_BASE_URL = "https://www.job-finder.space";
 const DEFAULT_SYNC_KEY = "";
 let API_BASE_URL = DEFAULT_API_BASE_URL;
+if (typeof installBusyRetry === "function") installBusyRetry(() => API_BASE_URL);   // retry 429/503 with backoff
 
 document.addEventListener("DOMContentLoaded", () => {
   // Elements - Header & Tabs

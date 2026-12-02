@@ -14,11 +14,15 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - name: Ping /health
+      - name: Ping /health, /healthz and the privacy page
         id: ping
         run: |
+          # Three tries, 20 s apart. All three must answer: the Chrome Web Store checks the privacy link, so it counts.
+          base="${{ vars.UPTIME_BASE_URL || 'https://abaja-job-finder.hf.space' }}"
           for attempt in 1 2 3; do
-            if curl -fsS --max-time 30 https://abaja-job-finder.hf.space/health | grep -q '"status":"ok"'; then
+            if curl -fsS --max-time 30 "$base/health" | grep -q '"status":"ok"' \
+               && curl -fsS --max-time 30 -o /dev/null "$base/healthz" \
+               && curl -fsS --max-time 30 "$base/privacy.html" | grep -qi 'privacy'; then
               echo "up=true" >> "$GITHUB_OUTPUT"; exit 0
             fi
             sleep 20
@@ -33,5 +37,5 @@ jobs:
           if [ "$open" = "0" ]; then
             gh issue create --repo "$GITHUB_REPOSITORY" --label server-down \
               --title "Hosted server is not answering" \
-              --body "The check at $(date -u +%FT%TZ) got no healthy answer from /health after three tries. Look at the Space logs on Hugging Face."
+              --body "The check at $(date -u +%FT%TZ) got no healthy answer from /health, /healthz and /privacy.html after three tries. Look at the Space logs on Hugging Face."
           fi

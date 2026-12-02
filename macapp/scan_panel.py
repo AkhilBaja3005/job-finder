@@ -773,9 +773,26 @@ def _server_request(ws: Path, code: Optional[str], path: str, method: str = "GET
     request = urllib.request.Request(
         server_url(ws) + path, method=method, data=json.dumps(body).encode() if body is not None else None, headers=headers,
     )
-    with urllib.request.urlopen(request, timeout=timeout, context=_ssl_context()) as resp:
-        raw = resp.read()
-    return json.loads(raw) if raw else None
+    for attempt, delay in enumerate(BUSY_RETRY_DELAYS + (None,)):
+        try:
+            with urllib.request.urlopen(request, timeout=timeout, context=_ssl_context()) as resp:
+                raw = resp.read()
+            return json.loads(raw) if raw else None
+        except urllib.error.HTTPError as exc:
+            if exc.code not in (429, 503) or delay is None:
+                raise
+            try:
+                wait = max(delay, float(exc.headers.get("Retry-After") or 0)) if exc.headers else delay
+            except (TypeError, ValueError):
+                wait = delay
+            _busy_sleep(min(wait, 10.0))          # the server is busy: back off and try again before giving up
+
+
+BUSY_RETRY_DELAYS = (1.0, 2.5, 6.0)
+
+
+def _busy_sleep(seconds: float) -> None:
+    time.sleep(seconds)
 
 
 def _explain(exc: Exception) -> str:
@@ -783,7 +800,9 @@ def _explain(exc: Exception) -> str:
         if exc.code == 401:
             return "Your sign-in has ended. Sign in with Google again."
         if exc.code == 429:
-            return "Too many attempts. Wait a few minutes and try again."
+            return "Too many attempts, and the server is busy. Wait a minute and try again."
+        if exc.code == 503:
+            return "The server is busy right now. Try again in a minute."
         return f"The server answered with an error ({exc.code})."
     return "Could not reach job-finder.space. Check your connection."
 

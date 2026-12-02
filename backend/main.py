@@ -40,6 +40,7 @@ from routes.ai_routes import router as ai_router
 from routes.admin_routes import router as admin_router
 from routes.mcp_routes import router as mcp_router
 from routes.oauth_routes import router as oauth_router
+from routes.queue_routes import router as queue_router
 from utils.latex_utils import compile_and_check_page_metrics, apply_latex_hotfix, generate_latex_from_json
 from services.overleaf import upload_zip_to_tmpfiles
 
@@ -195,6 +196,10 @@ async def _traffic_control(request, call_next):
     kind = traffic.classify(request.method, request.url.path) if traffic.enabled() else None
     if kind:
         ok, retry = traffic.limiter.check(client_ip_var.get(), kind)
+        auth = request.headers.get("authorization") or ""
+        if ok and auth.lower().startswith("bearer ") and len(auth) > 14:
+            from services import quota
+            ok, retry = traffic.limiter.check_user(quota.user_key(auth[7:].strip()), kind)
         if not ok:
             traffic.metrics.begin(); traffic.metrics.end(429, 0.0)
             return JSONResponse(status_code=429, content={"detail": "Too many requests. Try again shortly."}, headers={"Retry-After": str(retry)})
@@ -233,6 +238,7 @@ app.include_router(ai_router)
 app.include_router(admin_router)
 app.include_router(mcp_router)
 app.include_router(oauth_router)
+app.include_router(queue_router)
 
 # Mount Static Asset Directories
 if os.path.exists(OUTPUT_DIR):
@@ -283,12 +289,20 @@ if frontend_dist and os.path.exists(frontend_dist):
 
 
 
+def uvicorn_workers() -> int:
+    """UVICORN_WORKERS (default 1). More than one needs the shared store (SQLite file or Redis), which is the default."""
+    try:
+        return max(1, int(os.getenv("UVICORN_WORKERS", "1")))
+    except ValueError:
+        return 1
+
+
 def start_server():
     """Entrypoint for job-finder-server console script."""
     import uvicorn
     port = int(os.getenv("PORT", 8000))
     host = os.getenv("HOST", "0.0.0.0")
-    uvicorn.run("backend.main:app", host=host, port=port, reload=False)
+    uvicorn.run("backend.main:app", host=host, port=port, reload=False, workers=uvicorn_workers())
 
 
 if __name__ == "__main__":
@@ -296,5 +310,5 @@ if __name__ == "__main__":
     port = int(os.getenv("PORT", 8000))
     # Disable reload in production to prevent address already in use errors
     reload_enabled = os.getenv("ENVIRONMENT", "").lower() == "development"
-    uvicorn.run("main:app", host="0.0.0.0", port=port, reload=reload_enabled)
-
+    workers = 1 if reload_enabled else uvicorn_workers()
+    uvicorn.run("main:app", host="0.0.0.0", port=port, reload=reload_enabled, **({"workers": workers} if workers > 1 else {}))

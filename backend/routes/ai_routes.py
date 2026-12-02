@@ -39,8 +39,21 @@ from services import evidence_panel as _evidence
 from routes.job_routes import _extract_company_from_jd, _check_rate_limit
 
 
+def _charge_ai(http_request: Request, token: Optional[str]) -> None:
+    """Counts one AI-backed request against the user's daily allowance (shared across workers); 429 with Retry-After when spent."""
+    from services import quota
+    client_ip = http_request.client.host if http_request.client else "unknown"
+    if client_ip in ("127.0.0.1", "localhost", "::1"):
+        return
+    ok, used, limit = quota.consume(quota.user_key(token, client_ip))
+    if not ok:
+        raise HTTPException(status_code=429, headers={"Retry-After": str(quota.seconds_until_reset())},
+                            detail=f"Daily AI limit reached ({limit} requests). It resets at midnight UTC.")
+
+
 def _limit_llm_call(http_request: Request, endpoint: str, token: Optional[str]) -> None:
     """Rate limit for endpoints that spend LLM quota and used to be open to anyone: per IP, and per account."""
+    _charge_ai(http_request, token)
     _check_rate_limit(http_request, endpoint + ":ip", max_requests=40, window_seconds=60)
     if token and token != "guest":
         _check_rate_limit(http_request, endpoint, max_requests=120, window_seconds=60, token=token)
@@ -63,8 +76,8 @@ def _get_analysis_cache_key(
 ) -> str:
     user_part = token or "guest"
     jt = (job_title or "").strip().lower()
-    jd = (jd_text or "").strip()[:1000].lower()
-    jd_hash = hashlib.md5(jd.encode("utf-8")).hexdigest()
+    jd = " ".join((jd_text or "").lower().split())            # the whole description, whitespace-normalised
+    jd_hash = hashlib.sha256(jd.encode("utf-8")).hexdigest()[:32]
     skills_part = ",".join(sorted(s.strip().lower() for s in (user_selected_skills or [])))
     skills_hash = hashlib.md5(skills_part.encode("utf-8")).hexdigest() if skills_part else "noskills"
     profile_hash = "noprofile"
@@ -85,7 +98,17 @@ def get_cached_analysis(
     candidate_profile: Optional[dict] = None
 ) -> Optional[dict]:
     key = _get_analysis_cache_key(token, job_title, jd_text, user_selected_skills, candidate_profile)
-    return _analysis_cache.get(key)
+    hit = _analysis_cache.get(key)
+    if hit is not None:
+        return hit
+    try:                                                          # another worker may have analysed it already
+        from services.shared_store import get_store
+        shared = get_store().get("analysis", key)
+        if shared is not None:
+            _analysis_cache.set(key, shared)
+        return shared
+    except Exception:
+        return None
 
 
 def set_cached_analysis(
@@ -98,6 +121,11 @@ def set_cached_analysis(
 ):
     key = _get_analysis_cache_key(token, job_title, jd_text, user_selected_skills, candidate_profile)
     _analysis_cache.set(key, data)
+    try:
+        from services.shared_store import get_store
+        get_store().set("analysis", key, data, ttl=3600)
+    except Exception:
+        pass
 
 
 def clear_user_cached_analysis(token: Optional[str]):
@@ -289,6 +317,8 @@ async def analyze_job(request: JobAnalysisRequest, http_request: Request, author
                         "analysis": cached
                     }) + "\n"
                 return StreamingResponse(cached_event_generator(), media_type="text/event-stream")
+
+    _charge_ai(http_request, token)                       # a cache hit above costs nothing; a real analysis counts
 
     async def event_generator():
         ctx = RunContext(token, request.job_title)
@@ -1298,3 +1328,11 @@ async def user_test_email(request: Request, authorization: Optional[str] = Heade
         return {"status": "success", "message": f"Daily job digest generated and sent to {email}"}
     else:
         raise HTTPException(status_code=500, detail="Failed to send preview email. Verify SMTP settings.")
+
+
+@router.get("/usage_today")
+async def usage_today_route(http_request: Request, authorization: Optional[str] = Header(None)):
+    from services import quota
+    token = authorization.split(" ")[1] if authorization and authorization.startswith("Bearer ") else None
+    client_ip = http_request.client.host if http_request.client else "unknown"
+    return {"ok": True, **quota.usage_today(quota.user_key(token, client_ip))}
