@@ -129,7 +129,7 @@ Implementation order, each step its own PR:
 - [ ] Owner: host and budget (upgraded Space vs the Oracle VM), a Cloudflare account to apply the CDN and bot rules in `docs/`, a staging Space for the `backend/stress_test.py` run.
 - [ ] Owner: replace the dead Gemini key; rotate secrets; set the Web Store privacy-policy field to `https://www.job-finder.space/privacy.html`, save the draft and re-run "Publish Chrome Extension" (extension 3.7.1).
 - [ ] Real Mac, Windows and Chrome pass over everything merged in PRs 196-202 (the panel was only checked in the dev page, the extension only in jsdom and on one Ashby page by reading it).
-- [ ] Review table: with the Pay and Visa columns the Job column gets narrow at about 1400 px width; give it a minimum width.
+- [x] Review table: Job column kept readable next to Pay and Visa (minimum width, Pay/Visa wrap).
 - [ ] Extension: test "I have this" against the live backend; the pasted-link scrape on the deployed site.
 
 ## 7. Rules that must not be broken
