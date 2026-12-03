@@ -13,6 +13,7 @@ Closed (the posting is gone). A preview run (no --submit) only adds a note and n
 """
 
 import argparse
+import asyncio
 import json
 import logging
 import os
@@ -26,6 +27,39 @@ from job_finder import ui
 
 logger = logging.getLogger(__name__)
 
+
+
+def run_bounded(coro: Any, grace: float = 10.0) -> None:
+    """Like asyncio.run, but never hangs on shutdown.
+
+    asyncio.run waits for every leftover task to cancel. After a preview the
+    browser library can leave a Chrome reconnect loop running (the page closed
+    or the user clicked Submit), and the run then sat on "Running" forever.
+    Here leftover tasks get `grace` seconds to cancel, then the loop is dropped.
+    """
+    loop = asyncio.new_event_loop()
+    try:
+        asyncio.set_event_loop(loop)
+        loop.run_until_complete(coro)
+    finally:
+        try:
+            pending = [t for t in asyncio.all_tasks(loop) if not t.done()]
+            for t in pending:
+                t.cancel()
+            if pending:
+                try:
+                    # asyncio.wait gives up at the timeout; wait_for would block on a task that ignores cancel.
+                    _, still = loop.run_until_complete(asyncio.wait(pending, timeout=grace))
+                    if still:
+                        print(f"[apply] {len(still)} browser task(s) did not stop within {int(grace)}s; finishing anyway.")
+                except Exception:
+                    pass
+        finally:
+            asyncio.set_event_loop(None)
+            try:
+                loop.close()
+            except Exception:
+                pass
 
 def _urls_from_target(target: str) -> List[str]:
     """A single URL, or every URL found in a .txt/.csv/.json file."""
@@ -278,7 +312,7 @@ def run(args: argparse.Namespace):
             elif outcome["status"] in ("Needs Review", "Closed"):
                 problems.append(item)
 
-    asyncio.run(_batch())
+    run_bounded(_batch())
 
     # Summary email (only when something was actually submitted or needs attention)
     to = cand.get("email") or os.getenv("NOTIFY_EMAIL", "")
