@@ -33,6 +33,7 @@ from services.session_store import (
 )
 from services.cron_scheduler import background_cron_worker
 from services.auth import TooManySyncGuesses
+from services.seo import apply_seo
 from routes.auth_routes import router as auth_router
 from routes.resume_routes import router as resume_router
 from routes.job_routes import router as job_router, _extract_company_from_jd
@@ -284,7 +285,8 @@ if frontend_dist and os.path.exists(frontend_dist):
 
         index_file = os.path.join(dist_path, "index.html") if dist_path else ""
         if index_file and os.path.exists(index_file):
-            return FileResponse(index_file)
+            with open(index_file, encoding="utf-8") as fh:
+                return HTMLResponse(apply_seo(fh.read(), rest_of_path))
         return HTMLResponse("<h1>Job Finder Backend is Running </h1><p>Frontend assets not found.</p>", status_code=200)
 
 
