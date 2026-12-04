@@ -317,6 +317,32 @@ export default function LandingPage({ onLaunchApp, onOpenDocs, onLaunchDemo, onO
         alignItems: 'center',
         gap: '20px'
       }}>
+        {/* Directory badges */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: '16px' }}>
+          <a
+            href="https://www.producthunt.com/products/jobfinder/reviews/new?utm_source=badge-product_review&utm_medium=badge&utm_source=badge-jobfinder"
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{ display: 'inline-flex' }}
+          >
+            <img
+              src="https://api.producthunt.com/widgets/embed-image/v1/product_review.svg?product_id=1398246&theme=dark"
+              alt="JobFinder - Career Operations & ATS Infrastructure | Product Hunt"
+              style={{ width: '250px', height: '54px' }}
+              width="250"
+              height="54"
+            />
+          </a>
+          <a
+            href="https://sitepatent.com/?utm_source=job-finder.space&utm_medium=badge"
+            target="_blank"
+            rel="nofollow noopener noreferrer"
+            style={{ display: 'inline-flex' }}
+          >
+            <img src="https://sitepatent.com/api/badge?style=dark" alt="https://sitepatent.com" height="54" />
+          </a>
+        </div>
+
         {/* Pill Badge */}
         <div style={{
           display: 'inline-flex',
@@ -805,30 +831,6 @@ export default function LandingPage({ onLaunchApp, onOpenDocs, onLaunchDemo, onO
           >
             Platform Access
           </button>
-        </div>
-        <div style={{ width: '100%', display: 'flex', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: '16px' }}>
-          <a
-            href="https://www.producthunt.com/products/jobfinder/reviews/new?utm_source=badge-product_review&utm_medium=badge&utm_source=badge-jobfinder"
-            target="_blank"
-            rel="noopener noreferrer"
-            style={{ display: 'inline-flex' }}
-          >
-            <img
-              src="https://api.producthunt.com/widgets/embed-image/v1/product_review.svg?product_id=1398246&theme=dark"
-              alt="JobFinder - Career Operations & ATS Infrastructure | Product Hunt"
-              style={{ width: '250px', height: '54px' }}
-              width="250"
-              height="54"
-            />
-          </a>
-          <a
-            href="https://sitepatent.com/?utm_source=job-finder.space&utm_medium=badge"
-            target="_blank"
-            rel="nofollow noopener noreferrer"
-            style={{ display: 'inline-flex' }}
-          >
-            <img src="https://sitepatent.com/api/badge?style=dark" alt="https://sitepatent.com" height="54" />
-          </a>
         </div>
       </footer>
     </div>
