@@ -827,7 +827,7 @@ export default function LandingPage({ onLaunchApp, onOpenDocs, onLaunchDemo, onO
             rel="nofollow noopener noreferrer"
             style={{ display: 'inline-flex' }}
           >
-            <img src="https://sitepatent.com/api/badge?style=classic" alt="https://sitepatent.com" height="54" />
+            <img src="https://sitepatent.com/api/badge?style=dark" alt="https://sitepatent.com" height="54" />
           </a>
         </div>
       </footer>
