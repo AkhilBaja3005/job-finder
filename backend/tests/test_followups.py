@@ -60,3 +60,19 @@ def test_daily_notification_once_per_day(tmp_path):
     assert alerts.notify_followups(tmp_path, items, send, TODAY) == 0
     assert alerts.notify_followups(tmp_path, items, send, date(2026, 12, 9)) == 2
     assert "2 applications" in sent[0][1] and "Acme" in sent[0][1]
+
+
+
+def test_mailto_keeps_plus_and_at_in_the_address_and_encodes_the_rest():
+    item = {"company": "Acme & Co", "title": "ML Engineer / Research", "applied_on": "2026-11-30", "email": "jo+jobs@example.com"}
+    d = followups.draft(item, "Akhil")
+    assert d["to"] == "jo+jobs@example.com"
+    assert d["mailto"].startswith("mailto:jo+jobs@example.com?subject=")
+    assert " " not in d["mailto"] and "&Co" not in d["mailto"]      # spaces and a bare ampersand must be percent-encoded
+    assert "Akhil" in d["body"]
+
+
+def test_no_address_gives_no_mailto_link_and_missing_fields_still_draft():
+    d = followups.draft({"company": "", "title": "", "applied_on": ""})
+    assert d["mailto"] == "" and d["to"] == ""
+    assert d["subject"] and d["body"].startswith("Hello,")

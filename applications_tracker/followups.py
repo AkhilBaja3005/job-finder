@@ -36,7 +36,8 @@ def draft(item: Dict[str, Any], candidate_name: str = "") -> Dict[str, str]:
         + (f"\n\nBest regards,\n{name}" if name else "")
     )
     subject = f"Following up on my {title} application"
-    mailto = f"mailto:{quote(to, safe="@+")}?subject={quote(subject)}&body={quote(body)}" if to else ""
+    safe_to = quote(to, safe="@+") if to else ""     # computed outside the f-string: nested same quotes are a SyntaxError before Python 3.12
+    mailto = f"mailto:{safe_to}?subject={quote(subject)}&body={quote(body)}" if to else ""
     return {"to": to, "subject": subject, "body": body, "mailto": mailto}
 
 
