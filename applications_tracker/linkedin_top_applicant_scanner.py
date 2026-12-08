@@ -81,6 +81,10 @@ except ImportError:
 from job_finder_mcp.tools.profile_tools import load_profile_data
 from services.browser_use_agent import run_browser_use_autofill, preflight_check_job_url
 from config.constants import get_best_flash_lite_model
+try:
+    from applications_tracker.top_applicant import TOP_APPLICANT_PATTERNS, is_top_applicant_badge  # noqa: F401
+except ImportError:
+    from top_applicant import TOP_APPLICANT_PATTERNS, is_top_applicant_badge  # type: ignore  # noqa: F401
 # pyrefly: ignore [missing-import]
 from scheduled_job_scanner import (
     find_master_resume_with_mac_tags,
@@ -89,21 +93,6 @@ from scheduled_job_scanner import (
     format_posted_date_time,
     notify_user_of_failed_applications,
 )
-
-TOP_APPLICANT_PATTERNS = [
-    re.compile(r"top\s+applicant", re.IGNORECASE),
-    re.compile(r"in\s+(?:the\s+)?top\s+\d+%", re.IGNORECASE),
-    re.compile(r"stand\s+out", re.IGNORECASE),
-    re.compile(r"competitive\s+applicant", re.IGNORECASE),
-]
-
-
-def is_top_applicant_badge(text: str) -> bool:
-    """Checks if text contains LinkedIn's top applicant / stand out signals."""
-    if not text:
-        return False
-    return any(p.search(text) for p in TOP_APPLICANT_PATTERNS)
-
 
 async def scan_linkedin_for_top_applicant_jobs(
     keywords_list: List[str],

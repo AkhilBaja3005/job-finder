@@ -165,14 +165,9 @@ from services.scraper import scrape_job_description  # type: ignore
 from services.ats_scorer import compute_ats_score, compute_overall_score, estimate_role_fit_score  # type: ignore
 from services.auth import async_supabase_request, supabase_request, SUPABASE_URL, SUPABASE_KEY  # type: ignore
 try:
-    from applications_tracker.linkedin_top_applicant_scanner import is_top_applicant_badge  # type: ignore
+    from applications_tracker.top_applicant import is_top_applicant_badge  # type: ignore
 except ImportError:
-    try:
-        from linkedin_top_applicant_scanner import is_top_applicant_badge  # type: ignore
-    except ImportError:
-        def is_top_applicant_badge(text: str) -> bool:  # type: ignore
-            return False
-
+    from top_applicant import is_top_applicant_badge  # type: ignore
 
 
 def find_master_resume_with_mac_tags() -> str:

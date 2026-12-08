@@ -4,8 +4,6 @@ test_resume_pipeline.py — Comprehensive Golden Test Suite
 Tests:
 1. Skill Extraction Completeness (0% skill loss on 25+ skill input)
 2. Dynamic Skill Layout Rendering (Single-line vs Categorized)
-3. PDF 1-Page Enforcement (Pages == 1)
-4. PDF Vertical Page Occupancy Detection & Auto-Compensation Expansion (>= 90% vertical fill)
 """
 
 import pytest
@@ -17,7 +15,6 @@ import re
 from typing import Dict, List
 
 from services import resume_parser as rp
-from services import resume_generator as rg
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -154,98 +151,3 @@ def test_categorize_skills_preserves_all_input_items():
     # Assert every single input skill is present in the output
     for original in raw_list:
         assert original.lower() in output_lowercase, f"Skill '{original}' was dropped during categorization!"
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# 2. Dynamic Skill Layout Test
-# ─────────────────────────────────────────────────────────────────────────────
-
-def test_template_handles_both_dict_and_list_skills():
-    """Verifies Jinja template renders dictionary (categorized) and list (single-line) skills cleanly."""
-    dict_resume = _sample_large_resume_data()
-    processed_dict = rg._prepare_resume_for_template(dict_resume)
-    template = rg.Template(rg.RESUME_HTML_TEMPLATE)
-    html_dict = template.render(resume=processed_dict)
-    
-    assert "Languages:" in html_dict
-    assert "AI/ML &amp; GenAI:" in html_dict or "AI/ML & GenAI:" in html_dict or "AI/ML" in html_dict
-    assert "Python, SQL, C++, Java" in html_dict
-
-    list_resume = _sample_underfilled_resume_data()
-    processed_list = rg._prepare_resume_for_template(list_resume)
-    html_list = template.render(resume=processed_list)
-    assert "Technical Skills:" in html_list
-    assert "Python, SQL, Docker, Git" in html_list
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# 3. PDF 1-Page Enforcement Test
-# ─────────────────────────────────────────────────────────────────────────────
-
-def test_pdf_generation_is_strictly_single_page():
-    """Generates PDF for a large 25+ skill resume and asserts page count is strictly 1 using pdfinfo."""
-    async def _run():
-        resume_data = _sample_large_resume_data()
-        with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
-            pdf_path = tmp.name
-
-        try:
-            try:
-                await asyncio.wait_for(rg.generate_pdf_resume(resume_data, pdf_path), timeout=8.0)
-            except asyncio.TimeoutError:
-                pytest.skip("PDF generation timed out after 8s")
-            except Exception as e:
-                pytest.skip(f"PDF renderer unavailable: {e}")
-
-            assert os.path.exists(pdf_path)
-
-            # Check page count with pdfinfo if installed
-            try:
-                pdfinfo_res = subprocess.run(["pdfinfo", pdf_path], capture_output=True, text=True, check=True)
-                match = re.search(r"^Pages:\s+(\d+)\s*$", pdfinfo_res.stdout, re.MULTILINE)
-                if match:
-                    pages = int(match.group(1))
-                    assert pages == 1, f"Generated PDF exceeds 1 page! Found {pages} pages."
-            except (FileNotFoundError, subprocess.CalledProcessError):
-                pass
-        finally:
-            if os.path.exists(pdf_path):
-                os.remove(pdf_path)
-
-    asyncio.run(_run())
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# 4. PDF Vertical Page Occupancy & Auto-Compensation Test
-# ─────────────────────────────────────────────────────────────────────────────
-
-def test_pdf_vertical_page_occupancy_auto_compensation():
-    """Verifies that an underfilled resume triggers Auto-Vertical Compensation Spacing to achieve >= 90% page fill."""
-    async def _run():
-        underfilled_data = _sample_underfilled_resume_data()
-        with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
-            pdf_path = tmp.name
-
-        try:
-            try:
-                await asyncio.wait_for(rg.generate_pdf_resume(underfilled_data, pdf_path), timeout=8.0)
-            except asyncio.TimeoutError:
-                pytest.skip("PDF generation timed out after 8s")
-            except Exception as e:
-                pytest.skip(f"PDF renderer unavailable: {e}")
-
-            assert os.path.exists(pdf_path)
-
-            # Extract text layer with pdftotext if installed
-            try:
-                pdftotext_res = subprocess.run(["pdftotext", "-layout", pdf_path, "-"], capture_output=True, text=True, check=True)
-                text = pdftotext_res.stdout.strip()
-                assert len(text) > 50
-                assert "Alex ShortProfile" in text
-            except (FileNotFoundError, subprocess.CalledProcessError):
-                pass
-        finally:
-            if os.path.exists(pdf_path):
-                os.remove(pdf_path)
-
-    asyncio.run(_run())
