@@ -96,7 +96,7 @@ laya = [
 # Development and testing
 dev = [
     "pytest>=7.4.0",
-    "pyright>=1.1.300",
+    "pyright==1.1.411",
     "sentry-sdk>=1.30.0",
 ]
 
@@ -110,7 +110,7 @@ all = [
     "sentry-sdk>=1.30.0",
     "jev-ultrafast>=0.1.0",
     "pytest>=7.4.0",
-    "pyright>=1.1.300",
+    "pyright==1.1.411",
 ]
 
 [project.scripts]
