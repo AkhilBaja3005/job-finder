@@ -31,6 +31,7 @@ from typing import Any, Deque, Dict, List, Optional
 
 import platform_support
 import polish
+import presubmit
 import watchlist
 
 APP_NAME = "Job Finder"
@@ -2988,6 +2989,53 @@ class Api:
             except (TypeError, ValueError):
                 cap_limit = 0
             return {"ok": True, "jobs": ready, "cap": {"used": used, "limit": cap_limit}}
+
+    def presubmit_summary(self, limit: int = 5) -> Dict[str, Any]:
+        """What a real submit would send, one summary per job, for the confirmation dialog. Reads only; never starts a run."""
+        ws = workspace_dir()
+        try:
+            n = max(1, int(limit))
+        except (TypeError, ValueError):
+            n = 5
+        audits: Dict[str, Dict[str, Any]] = {}
+        with self._ws_env(ws):
+            from services import searches
+            from services.excel_tracker import ExcelTracker
+            from services.application_pack import read_cover_letter
+            s = searches.resolve_current()
+            files = [Path(s.folder) / "apply_run_audit.jsonl", ws / "applications_tracker" / "apply_run_audit.jsonl"]
+            for f in files:
+                if f.is_file():
+                    for ln in f.read_text(encoding="utf-8", errors="ignore").splitlines():
+                        try:
+                            row = json.loads(ln)
+                        except ValueError:
+                            continue
+                        if isinstance(row, dict) and row.get("id"):
+                            audits.setdefault(str(row["id"]), row)
+                    break
+            try:
+                cand = json.loads(profile_path(ws).read_text(encoding="utf-8")).get("candidate") or {}
+            except (OSError, ValueError):
+                cand = {}
+            needs = presubmit.needs_sponsorship(cand.get("requires_sponsorship"))
+            rows = ExcelTracker(s.approved).rows() if os.path.isfile(s.approved) else []
+            ready = [r for r in rows if str(r.get("Status") or "") == "Approved" and str(r.get("Docs OK") or "").strip().lower() == "yes" and str(r.get("Applied") or "No") != "Yes"]
+            ready.sort(key=lambda r: self._job_dict(r).get("fit", 0), reverse=True)
+            out = []
+            for r in ready[:n]:
+                job = self._job_dict(r)
+                folder = self._pack_folder(s, r)
+                jd = ""
+                try:
+                    jd = (folder / "job_description.txt").read_text(encoding="utf-8", errors="ignore")
+                except OSError:
+                    pass
+                cover = read_cover_letter(str(folder)) if str(r.get("Cover Letter") or "").strip().lower() in ("yes", "y") else {"text": None}
+                out.append(presubmit.build_presubmit_summary(
+                    job, pack_has_cv=(folder / "cv.pdf").is_file(), cover_from_pack=bool(cover.get("text")),
+                    audit=audits.get(job["id"]), jd_text=jd, notes=str(r.get("Notes") or ""), profile_needs_sponsorship=needs))
+        return {"ok": True, "jobs": out}
 
     def start_apply(self, options: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         ws = workspace_dir()
