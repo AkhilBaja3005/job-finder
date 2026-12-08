@@ -3246,15 +3246,21 @@ class Api:
 
     def _onboarding(self, ws: Path) -> Dict[str, Any]:
         cfg = load_app_config()
+        keys = key_status(ws)
         return polish.onboarding_steps(
-            signed_in=bool(account_token(ws) or account_secret(ws)), profile_exists=profile_path(ws).is_file(),
-            gemini_set=bool(key_status(ws)["gemini"]["set"]),
-            test_scan_done=bool(cfg.get("test_scan_done")) or polish.scan_logged(logs_dir()),
-            dismissed=bool(cfg.get("onboarding_dismissed")))
+            profile_exists=profile_path(ws).is_file(), key_set=any(k.get("set") for k in keys.values()),
+            mailbox_set=bool(mailbox_status(ws).get("configured")),
+            dismissed=bool(cfg.get("onboarding_dismissed")), collapsed=bool(cfg.get("onboarding_collapsed")))
 
     def dismiss_onboarding(self) -> Dict[str, Any]:
         config = load_app_config()
         config["onboarding_dismissed"] = True
+        save_app_config(config)
+        return {"ok": True}
+
+    def collapse_onboarding(self, collapsed: bool = True) -> Dict[str, Any]:
+        config = load_app_config()
+        config["onboarding_collapsed"] = bool(collapsed)
         save_app_config(config)
         return {"ok": True}
 

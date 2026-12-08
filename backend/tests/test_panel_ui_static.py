@@ -94,7 +94,7 @@ def test_bulk_approve_by_platform_and_core_with_undo():
 
 
 def test_window_prefs_whats_new_onboarding_and_logs_use_existing_api_only():
-    for call in ("save_window_prefs", "whats_new", "dismiss_whats_new", "dismiss_onboarding", "read_logs", "save_diagnostics"):
+    for call in ("save_window_prefs", "whats_new", "dismiss_whats_new", "dismiss_onboarding", "collapse_onboarding", "read_logs", "save_diagnostics"):
         assert f'call("{call}"' in APP_JS
     assert "fetch(" not in APP_JS and "XMLHttpRequest" not in APP_JS
 
@@ -182,3 +182,16 @@ def test_grounding_audit_card_is_collapsible():
     assert fn.index("const body = isOpen") < fn.index("audit-qs")
     assert "data-key" not in fn
     assert ".audit-toggle" in CSS
+
+
+def test_first_run_checklist_reuses_preflight_and_sign_in_buttons():
+    assert "function onboardingSteps" in APP_JS and "S.health.preflight" in APP_JS
+    assert 'id: "chrome"' in APP_JS and 'data-act="open-scan-browser" data-site=' in APP_JS
+    assert 'case "onb-toggle"' in APP_JS and "onboarding_collapsed" in (PANEL.parent / "scan_panel.py").read_text()
+    assert "data-key" not in APP_JS[APP_JS.index("function onboardingHtml"):APP_JS.index("/* Log viewer")]
+
+
+def test_update_banner_is_dismissed_per_version_and_check_fails_silently():
+    assert 'localStorage.setItem("jf.updateDismissed"' in APP_JS and "updateDismissedFor(u.latest)" in APP_JS
+    assert 'data-act="dismiss-update"' in APP_JS and 'data-url="' in APP_JS
+    assert 'call("check_update").then((x) => { if (x && x.ok)' in APP_JS

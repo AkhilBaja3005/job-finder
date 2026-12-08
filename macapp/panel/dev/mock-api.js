@@ -164,12 +164,14 @@ Applied AI/ML engineer with 3+ years of experience building production GenAI and
       location: "London, UK", timeframe: "1m", min_ats: 70, title_keywords: ["intern", "internship", "placement"], skip_portals: ["targetjobs", "workday"] },
   };
   state.window_prefs = {};
-  state.onboarding = { steps: [
-    { id: "signin", label: "Sign in", done: true, hint: "Sign in with Google so your applications sync.", goto: "settings" },
-    { id: "cv", label: "Add your CV", done: !q.has("fresh"), hint: "Build your profile from your resume.", goto: "settings" },
-    { id: "gemini", label: "Add a Gemini key", done: !q.has("fresh"), hint: "A free key scores jobs by meaning, not just keywords.", goto: "settings" },
-    { id: "scan", label: "Run a test scan", done: !q.has("fresh"), hint: "Use Dry-run on the Search page; nothing is saved.", goto: "search" },
-  ], done: q.has("fresh") ? 1 : 4, total: 4, complete: !q.has("fresh"), dismissed: false };
+  state.onboarding = (() => {
+    const fresh = q.has("fresh"), steps = [
+      { id: "cv", label: "Resume added", done: !fresh, goto: "settings", act: "build-profile", button: "Add resume" },
+      { id: "key", label: "AI key added", done: !fresh, goto: "settings", button: "Add key" },
+      { id: "mailbox", label: "Mailbox connected for replies", done: false, goto: "settings", button: "Connect" },
+    ], done = steps.filter((x) => x.done).length;
+    return { steps, done, total: steps.length, complete: false, dismissed: false, collapsed: false };
+  })();
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
   function computeNextStep() {
@@ -484,7 +486,7 @@ Applied AI/ML engineer with 3+ years of experience building production GenAI and
       return { ok: true, search: s.name };
     },
     save_app_prefs: async (vals) => { if (vals && vals.daily_cap) capLimit = Number(vals.daily_cap) || 0; return { ok: true }; }, set_theme: async () => ({ ok: true }),
-    check_update: async () => ({ ok: true, current: "1.9.1", latest: q.has("update") ? "1.10.0" : "1.9.1", newer: q.has("update"), url: "https://github.com" }),
+    check_update: async () => ({ ok: true, current: "1.9.1", latest: q.has("update") ? "1.10.0" : "1.9.1", newer: q.has("update"), url: "https://github.com/AkhilBaja3005/job-finder/releases/tag/desktop-latest" }),
     start_scan: async (options) => {
       activeTask = options && options.mode === "practice" ? "practice" : "scan";
       activeScript = activeTask === "practice" ? practiceScript : scanScript;
@@ -581,6 +583,7 @@ Applied AI/ML engineer with 3+ years of experience building production GenAI and
     open_signin: async () => ({ ok: true }),
     save_window_prefs: async (v) => { state.window_prefs = { ...state.window_prefs, ...v }; return { ok: true }; },
     dismiss_onboarding: async () => { state.onboarding.dismissed = true; return { ok: true }; },
+    collapse_onboarding: async (c) => { state.onboarding.collapsed = !!c; return { ok: true }; },
     whats_new: async () => (q.has("whatsnew") ? { ok: true, show: true, version: "1.9.11", releases: [{ version: "1.9.11", sections: [{ title: "Added", items: ["Bulk approve with **Undo**", "Shortcuts help on `?`"] }, { title: "Fixed", items: ["Zoom is remembered"] }] }] } : { ok: true, show: false, releases: [] }),
     dismiss_whats_new: async () => ({ ok: true }),
     get_error_summary: async () => ({ ok: true, days: 7, runs: 9, text: "Last 7 days: 19 sites blocking the scraper, 8 gemini keys dead or rate-limited, 11 timeouts.", top: { key: "blocked", label: "Sites blocking the scraper", count: 19, fix: "Open Settings, Job site sign-ins, and sign in again, or skip the blocked site for a few days." },
