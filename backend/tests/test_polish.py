@@ -92,9 +92,10 @@ def test_repo_changelog_is_found_and_bundled():
 
 # first-run checklist
 def test_onboarding_steps():
-    o = polish.onboarding_steps(True, True, False, False)
-    assert [s["done"] for s in o["steps"]] == [True, True, False, False] and o["done"] == 2 and not o["complete"]
-    assert polish.onboarding_steps(True, True, True, True)["complete"]
+    o = polish.onboarding_steps(True, False, False)
+    assert [s["id"] for s in o["steps"]] == ["cv", "key", "mailbox"]
+    assert [s["done"] for s in o["steps"]] == [True, False, False] and o["done"] == 1 and not o["complete"] and not o["collapsed"]
+    assert polish.onboarding_steps(True, True, True)["complete"]
 
 
 def test_api_onboarding_follows_state(home):
@@ -105,8 +106,11 @@ def test_api_onboarding_follows_state(home):
     (panel.logs_dir()).mkdir(parents=True)
     (panel.logs_dir() / "scan-20261201-090000-scan.log").write_text("ok\n")
     api.dismiss_onboarding()
+    api.collapse_onboarding(True)
     o = api.get_state()["onboarding"]
-    assert [s["id"] for s in o["steps"] if s["done"]] == ["gemini", "scan"] and o["dismissed"]
+    assert [s["id"] for s in o["steps"] if s["done"]] == ["key"] and o["dismissed"] and o["collapsed"]
+    api.collapse_onboarding(False)
+    assert not api.get_state()["onboarding"]["collapsed"]
 
 
 # scrubbing, logs, diagnostics

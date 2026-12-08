@@ -164,6 +164,9 @@ textarea.input { height: auto; padding: 7px 9px; resize: vertical; min-height: 6
 .check .tick svg { width: 11px; height: 11px; }
 .check .t { font-weight: 550; } .check .d { color: var(--text-3); font-size: 12px; }
 .check .btn { margin-left: auto; }
+.onb .check { padding: 7px 20px; } .onb .check .t { flex: 1; min-width: 0; }
+.onb .onb-acts { margin-left: auto; display: flex; gap: 2px; flex-wrap: wrap; justify-content: flex-end; }
+.onb .onb-acts .btn { margin-left: 0; }
 
 .status-line { display: flex; align-items: center; gap: 10px; }
 .status-line .state { font-weight: 600; } .status-line .detail { color: var(--text-2); }
