@@ -135,3 +135,54 @@ def summarize(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         out.append({"site": name, "attempts": s["attempts"], "submitted": s[SUBMITTED], "needs_review": s[REVIEW], "failed": s[FAILED],
                     "rate": round(100 * s[SUBMITTED] / s["attempts"]), "top_reason": top})
     return sorted(out, key=lambda r: (-r["attempts"], r["site"]))
+
+
+STAT_SITES = ("Greenhouse", "Ashby", "Lever", "Workday", "LinkedIn", "other")
+PREVIEWED, NEEDS_REVIEW = "previewed", "needs_review"
+
+
+def site_stats(rows: List[Dict[str, Any]], top_blockers: int = 3) -> List[Dict[str, Any]]:
+    """
+    Per ATS site (Greenhouse, Ashby, Lever, Workday, LinkedIn, other): how many runs were previewed, needed review,
+    failed or were submitted, plus the most common blockers. Sites without any run are left out; order is fixed.
+    A blocker is the run's recorded blocker, or the start of its final message when none was recorded.
+    """
+    table: Dict[str, Dict[str, Any]] = {
+        name: {"site": name, "runs": 0, PREVIEWED: 0, NEEDS_REVIEW: 0, FAILED: 0, SUBMITTED: 0, "blockers": defaultdict(int)}
+        for name in STAT_SITES
+    }
+    for row in rows:
+        site = row.get("site") or site_of(row.get("url", ""))
+        entry = table[site if site in table else "other"]
+        status = str(row.get("status") or "").lower()
+        outcome = row.get("outcome") or classify(status)
+        entry["runs"] += 1
+        if outcome == SUBMITTED:
+            entry[SUBMITTED] += 1
+            continue
+        if outcome == REVIEW and status != "needs_review":
+            entry[PREVIEWED] += 1                    # a finished practice run: nothing went wrong
+            continue
+        entry[NEEDS_REVIEW if outcome == REVIEW else FAILED] += 1
+        blocker = str(row.get("blocker") or "").strip() or str(row.get("final_result") or "").strip()[:60]
+        if blocker:
+            entry["blockers"][blocker] += 1
+    out = []
+    for name in STAT_SITES:
+        e = table[name]
+        if not e["runs"]:
+            continue
+        ranked = sorted(e["blockers"].items(), key=lambda kv: (-kv[1], kv[0]))[:max(0, top_blockers)]
+        out.append({**{k: v for k, v in e.items() if k != "blockers"}, "top_blockers": [{"blocker": b, "count": c} for b, c in ranked]})
+    return out
+
+
+def format_site_stats(stats: List[Dict[str, Any]]) -> str:
+    """The site_stats table as plain text, for the terminal or a panel."""
+    if not stats:
+        return "No application runs recorded yet."
+    lines = [f"{'Site':<12}{'Runs':>5}{'Previewed':>11}{'Review':>8}{'Failed':>8}{'Submitted':>11}  Top blockers"]
+    for s in stats:
+        blockers = "; ".join(f"{b['blocker']} ({b['count']})" for b in s["top_blockers"])
+        lines.append(f"{s['site']:<12}{s['runs']:>5}{s[PREVIEWED]:>11}{s[NEEDS_REVIEW]:>8}{s[FAILED]:>8}{s[SUBMITTED]:>11}  {blockers}")
+    return "\n".join(lines)

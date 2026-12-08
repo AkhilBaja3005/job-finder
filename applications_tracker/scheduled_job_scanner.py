@@ -1807,6 +1807,7 @@ async def run_pipeline(
                     "model": _info.get("model_used"), "steps": _info.get("steps_taken"), "seconds": round(time.time() - _attempt_started),
                     "screenshot": _info.get("review_screenshot"), "final_result": final_res, "submitted_for_real": bool(disable_guardrails),
                     "usage": _info.get("usage") or {},
+                    "dead_keys": _info.get("dead_keys") or [],
                     "questions": _info.get("questions") or [],
                 })
 

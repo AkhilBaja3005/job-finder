@@ -3,7 +3,7 @@
 import argparse
 import json
 
-from applications_tracker.outcomes import ledger_path, question_counts, read_outcomes, summarize
+from applications_tracker.outcomes import format_site_stats, ledger_path, question_counts, read_outcomes, site_stats, summarize
 
 
 def run(args: argparse.Namespace):
@@ -18,6 +18,13 @@ def run(args: argparse.Namespace):
             print(f"Questions met most often, over {len(rows)} attempts\n")
             for entry in ranked:
                 print(f"{entry['count']:>4}  {entry['question']}  ({', '.join(entry['sites']) or 'unknown site'})")
+        return
+    if getattr(args, "stats", False):
+        stats = site_stats(rows)
+        if getattr(args, "json", False):
+            print(json.dumps({"ledger": str(ledger_path()), "stats": stats, "attempts": len(rows)}, indent=2))
+        else:
+            print(format_site_stats(stats))
         return
     summary = summarize(rows)
     if getattr(args, "json", False):
