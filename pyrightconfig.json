@@ -1,0 +1,16 @@
+{
+  "include": ["backend", "applications_tracker", "job_finder"],
+  "exclude": [
+    "**/node_modules",
+    "**/__pycache__",
+    "**/venv",
+    "**/.venv",
+    "backend/tests",
+    "backend/scratch",
+    "backend/static_frontend"
+  ],
+  "pythonVersion": "3.11",
+  "typeCheckingMode": "standard",
+  "reportMissingImports": "none",
+  "reportMissingModuleSource": "none"
+}

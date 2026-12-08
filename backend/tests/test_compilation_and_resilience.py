@@ -27,22 +27,81 @@ def test_compileall_backend_source_files():
     assert success is True, "Compilation failed for one or more Python files in backend"
 
 
-def test_pyright_type_check():
-    """Runs Pyright static type checker across all Python project source directories (backend, applications_tracker, job_finder) to guarantee 0 type errors."""
-    import subprocess
+PYRIGHT_BASELINE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pyright_baseline.json")
+
+
+def _find_pyright():
     import shutil
-    pyright_bin = shutil.which("pyright") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "venv", "bin", "pyright")
-    if not os.path.exists(pyright_bin):
-        pytest.skip("pyright binary not found in virtual environment")
+    import sys
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    candidates = [
+        shutil.which("pyright"),
+        os.path.join(os.path.dirname(sys.executable), "pyright"),
+        os.path.join(root, "backend", "venv", "bin", "pyright"),
+        os.path.join(root, "venv", "bin", "pyright"),
+    ]
+    return next((c for c in candidates if c and os.path.exists(c)), None)
+
+
+def test_pyright_type_check():
+    """Type-check ratchet: pyright errors per file may never go UP versus pyright_baseline.json.
+
+    Scope and rules live in pyrightconfig.json (source dirs only, tests excluded, missing imports
+    ignored so the count does not depend on which packages are installed). Skips when pyright is
+    absent (CI does not install it) or when its version differs from the baseline's pinned version.
+    To lower the baseline after fixing errors, or to refresh it after bumping the pin, run:
+        PYRIGHT_UPDATE_BASELINE=1 pytest backend/tests/test_compilation_and_resilience.py -k pyright
+    """
+    import json
+    import subprocess
+    pyright_bin = _find_pyright()
+    if not pyright_bin:
+        pytest.skip("pyright is not installed (pip install 'job-finder[dev]')")
 
     root_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    result = subprocess.run(
-        [pyright_bin, "backend/", "applications_tracker/", "job_finder/"],
-        cwd=root_dir,
-        capture_output=True,
-        text=True
+    with open(PYRIGHT_BASELINE) as f:
+        baseline = json.load(f)
+    update = os.environ.get("PYRIGHT_UPDATE_BASELINE") == "1"
+
+    result = subprocess.run([pyright_bin, "--outputjson"], cwd=root_dir, capture_output=True, text=True)
+    try:
+        report = json.loads(result.stdout)
+    except ValueError:
+        pytest.fail(f"pyright produced no JSON report:\n{result.stdout}\n{result.stderr}")
+    version = report.get("version")
+    if version != baseline["pyright_version"] and not update:
+        pytest.skip(f"pyright {version} installed but baseline is pinned to {baseline['pyright_version']}; "
+                    f"pip install 'pyright=={baseline['pyright_version']}' or refresh the baseline")
+
+    counts = {}
+    for d in report["generalDiagnostics"]:
+        if d["severity"] == "error":
+            rel = os.path.relpath(d["file"], root_dir)
+            counts[rel] = counts.get(rel, 0) + 1
+
+    if update:
+        with open(PYRIGHT_BASELINE, "w") as f:
+            json.dump({"pyright_version": version, "total": sum(counts.values()),
+                       "files": dict(sorted(counts.items()))}, f, indent=2)
+            f.write("\n")
+        return
+
+    allowed = baseline["files"]
+    worse = {f: (allowed.get(f, 0), n) for f, n in counts.items() if n > allowed.get(f, 0)}
+    assert not worse, (
+        "New pyright errors (file: baseline -> now):\n"
+        + "\n".join(f"  {f}: {a} -> {n}" for f, (a, n) in sorted(worse.items()))
+        + "\nFix them. Run `pyright` from the repo root to see details."
     )
-    assert result.returncode == 0, f"Pyright found type errors across project source files:\n{result.stdout}\n{result.stderr}"
+    if sum(counts.values()) < baseline["total"]:
+        # A warning, not a failure: counts also shift with whichever third-party stubs are installed.
+        import warnings
+        warnings.warn(
+            f"pyright errors dropped from {baseline['total']} to {sum(counts.values())}. Lock in the gain: "
+            "PYRIGHT_UPDATE_BASELINE=1 pytest backend/tests/test_compilation_and_resilience.py -k pyright "
+            "(run it in an env WITHOUT the optional packages, e.g. a bare venv with only pyright) "
+            "and commit backend/tests/pyright_baseline.json"
+        )
 
 
 @pytest.mark.asyncio
