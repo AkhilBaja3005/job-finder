@@ -60,3 +60,6 @@ htmlcov/
 
 # Run ledger written by apply runs and by the tests (local data, not source)
 applications_tracker/run_outcomes.jsonl
+
+# CodeGraph local index
+.codegraph/
