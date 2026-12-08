@@ -100,12 +100,14 @@ def test_agent_cascade_skips_dead_key_and_uses_healthy_fallback():
         pytest.skip("browser-use not installed")
 
     class Stub(bua.MultiFallbackAgent):
+        # Class attribute, not self.logger: newer browser-use exposes `logger` as a read-only property.
+        logger = type("L", (), {"warning": lambda *a, **k: None})()
+
         def __init__(self, llm, pool, breaker):          # skip the real Agent constructor
             self.llm, self._breaker = llm, breaker
             self._fallback_pool = breaker.healthy(pool)
             self._fallback_llm = self._fallback_pool.pop(0) if self._fallback_pool else None
             self._using_fallback_llm = False
-            self.logger = type("L", (), {"warning": lambda *a, **k: None})()
 
     primary, dead_fb, good_fb = ChatGoogle("p"), ChatGoogle("dead"), ChatAnthropic("good")
     b = kh.KeyBreaker()
