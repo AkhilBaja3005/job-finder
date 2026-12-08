@@ -1331,11 +1331,28 @@
     const pending = x.pending.length ? '<div class="card-pad"><h3>Replies found in your mailbox</h3><p class="help">Check these before they change a status. After ' + x.confirm_first + " confirmed moves, later ones are applied by themselves (" + x.confirmed_moves + " so far).</p>" +
       x.pending.map((p) => '<div class="row-line"><span>' + esc(p.company) + " → <strong>" + esc(p.stage) + "</strong> <span class=\"help\">" + esc(p.subject) + "</span></span>" +
         '<button class="btn" data-mv-url="' + esc(p.url) + '" data-mv-stage="' + esc(p.stage) + '" data-mv-ok="1">Confirm</button><button class="btn quiet" data-mv-url="' + esc(p.url) + '" data-mv-stage="' + esc(p.stage) + '" data-mv-ok="0">Ignore</button></div>').join("") + "</div>" : "";
-    const rem = x.reminders.length ? '<div class="card-pad"><h3>Follow up</h3>' + x.reminders.slice(0, 8).map((r) => '<div class="row-line"><span><strong>' + esc(r.company) + "</strong> " + esc(r.title) + ' <span class="help">applied ' + r.days + " days ago (day " + r.due + " reminder)</span></span>" +
-      '<button class="btn quiet" data-followup="' + esc(r.url) + '" data-followup-id="">Draft</button><button class="btn quiet" data-snooze="' + esc(r.url) + '">Snooze 3 days</button><button class="btn quiet" data-replied="' + esc(r.url) + '">Mark replied</button></div>').join("") + "</div>" : "";
+    const rem = noReplyHtml(x.reminders);
     const nudge = referralNudgeHtml(x.referral_nudges);
     return '<section class="card" aria-label="Funnel"><div class="card-pad"><h3>Last 8 weeks</h3><p class="help">' + keys.map(([k, l]) => l + " " + t[k]).join(" · ") + '</p><div class="fn">' + bars + '</div><div class="fn-key">' +
       keys.map(([k, l]) => '<span><i class="fn-' + k + '"></i>' + l + "</span>").join("") + '</div></div><div class="card-pad"><h3>Which platform replies most</h3>' + rate(x.summary.by_platform) + "<h3>Which level replies most</h3>" + rate(x.summary.by_level) + "</div>" + pending + rem + nudge + "</section>";
+  }
+  /* ── No reply yet (follow-up reminders). One row per application; nothing is sent from here. ── */
+  function noReplyHtml(list) {
+    if (!list || !list.length) return "";
+    const btn = (act, url, label) => '<button class="btn quiet" data-act="' + act + '" data-nudge-url="' + esc(url) + '">' + label + "</button>";
+    return '<div class="card-pad nr"><h3>No reply yet <span class="help">' + list.length + "</span></h3>" + list.slice(0, 8).map((r) =>
+      '<div class="row-line"><span><strong>' + esc(r.company) + "</strong> " + esc(r.title) + ' <span class="help">' + r.days + " days</span></span>" +
+      btn("nudge-copy", r.url, "Copy draft") + (r.email ? btn("nudge-mail", r.url, "Email") : "") + btn("nudge-snooze", r.url, "Snooze 7 days") + btn("nudge-dismiss", r.url, "Dismiss") + "</div>").join("") +
+      (list.length > 8 ? '<p class="help">and ' + (list.length - 8) + " more</p>" : "") + "</div>";
+  }
+  async function nudgeAct(act, url) {
+    if (act === "nudge-snooze") { const r = await call("snooze_followup", url, 7); toast(r && r.ok ? "Snoozed for 7 days." : "Could not snooze.", r && r.ok ? "" : "bad"); await loadApps(true); return; }
+    if (act === "nudge-dismiss") { const r = await call("dismiss_followup", url); toast(r && r.ok ? "Dismissed." : "Could not dismiss.", r && r.ok ? "" : "bad"); await loadApps(true); return; }
+    const r = await call("nudge_draft", url);
+    if (!r || !r.ok) { toast((r && r.error) || "Could not make the draft.", "bad"); return; }
+    if (act === "nudge-mail" && r.mailto) { window.open(r.mailto, "_blank"); return; }       // opens the owner's mail app; they press send
+    const text = (r.to ? "To: " + r.to + "\n" : "") + "Subject: " + r.subject + "\n\n" + r.body;
+    try { await navigator.clipboard.writeText(text); toast("Draft copied. Nothing was sent."); } catch (_) { await dialog({ title: "Follow-up draft", confirm: "Close", infoOnly: true, body: '<textarea class="input" rows="9" readonly>' + esc(text) + "</textarea>" }); }   // clipboard blocked: show it to copy by hand
   }
   /* ── Referral asks ── */
   const REF_STATUSES = [["asked", "Asked"], ["replied", "Replied"], ["referred", "Referred"], ["declined", "Declined"]];
@@ -1364,13 +1381,13 @@
     if (!r || !r.ok) { toast((r && r.error) || "Could not load the timeline.", "bad"); return; }
     const row = (S.apps.rows || []).find((x) => x.url === url) || {};
     const steps = r.timeline.length ? '<ol class="tl">' + r.timeline.map((t) => "<li><strong>" + esc(t.label) + "</strong> <span class=\"help\">" + esc(t.date) + (t.note ? " · " + esc(t.note) : "") + "</span></li>").join("") + "</ol>" : '<p class="help">No dated steps recorded yet.</p>';
-    const contacts = r.contacts.length ? "<ul class=\"plain\">" + r.contacts.map((c) => "<li>" + (c.linkedin ? '<a href="' + esc(c.linkedin) + '" target="_blank" rel="noopener">' + esc(c.name) + "</a>" : esc(c.name)) + (c.last_contact ? ' <span class="help">last contact ' + esc(c.last_contact) + "</span>" : "") +
+    const contacts = r.contacts.length ? "<ul class=\"plain\">" + r.contacts.map((c) => "<li>" + (c.linkedin ? '<a href="' + esc(c.linkedin) + '" target="_blank" rel="noopener">' + esc(c.name) + "</a>" : esc(c.name)) + (c.email ? ' <span class="help">' + esc(c.email) + "</span>" : "") + (c.last_contact ? ' <span class="help">last contact ' + esc(c.last_contact) + "</span>" : "") +
       ' <button class="btn quiet" data-rm-contact="' + esc(JSON.stringify([url, c.name])) + '">Remove</button></li>').join("") + "</ul>" : '<p class="help">No contacts yet.</p>';
     const ok = await dialog({
       title: (row.company || "Application") + ": timeline", confirm: "Save",
       body: steps + "<h3>Recruiter and contacts</h3>" + contacts +
-        '<div class="grid2"><input class="input" id="ct-name" placeholder="Name" aria-label="Contact name"><input class="input" id="ct-link" placeholder="LinkedIn profile link" aria-label="LinkedIn link"><input class="input" id="ct-last" placeholder="Last contact (YYYY-MM-DD)" aria-label="Last contact date"></div>' + referralsHtml(url, r.referrals),
-      collect: (w) => ({ name: $("#ct-name", w).value, link: $("#ct-link", w).value, last: $("#ct-last", w).value,
+        '<div class="grid2"><input class="input" id="ct-name" placeholder="Name" aria-label="Contact name"><input class="input" id="ct-link" placeholder="LinkedIn profile link" aria-label="LinkedIn link"><input class="input" id="ct-last" placeholder="Last contact (YYYY-MM-DD)" aria-label="Last contact date"><input class="input" id="ct-email" type="email" placeholder="Recruiter email (optional)" aria-label="Recruiter email"></div>' + referralsHtml(url, r.referrals),
+      collect: (w) => ({ name: $("#ct-name", w).value, link: $("#ct-link", w).value, last: $("#ct-last", w).value, email: $("#ct-email", w).value,
         rf: { name: $("#rf-name", w).value, link: $("#rf-link", w).value, asked: $("#rf-asked", w).value, follow: $("#rf-follow", w).value, status: $("#rf-status", w).value } }),
     });
     if (ok && ok.rf.name.trim()) {
@@ -1379,7 +1396,7 @@
       openTimeline(url); return;
     }
     if (ok && ok.name) {
-      const res = await call("save_contact", url, ok.name, ok.link, ok.last);
+      const res = await call("save_contact", url, ok.name, ok.link, ok.last, ok.email);
       if (res && res.ok) { toast("Contact saved."); openTimeline(url); } else toast((res && res.error) || "Could not save.", "bad");
     }
   }
@@ -1461,6 +1478,7 @@
     }
     return '<div class="sect-title">Notifications and problems</div><section class="card">' +
       row("Desktop notifications", "A system notification when a real reply arrives (not receipts) and when a job closes within 3 days.", sw) +
+      row("No-reply reminder", "Show an application under No reply yet after this many days without a reply (3 to 60).", '<input class="input" id="f-fu-days" type="number" min="3" max="60" value="' + esc(String((i.app_prefs || {}).followup_days || 7)) + '" aria-label="Days before a no-reply reminder" style="width:76px">') +
       row("Last 7 days", body, "", "error-summary") + "</section>";
   }
   function renderSettings() {
@@ -1674,6 +1692,10 @@
     }
     if (t.id === "f-ai") { S.form.primary_ai = t.value; call("save_app_prefs", { primary_ai: t.value }); }
     else if (t.id === "f-notify") { S.info.app_prefs = Object.assign({}, S.info.app_prefs, { notify: t.checked }); call("save_app_prefs", { notify: t.checked }); }
+    else if (t.id === "f-fu-days") {
+      const val = Math.max(3, Math.min(60, Math.round(Number(t.value)) || 7)); t.value = val;
+      S.info.app_prefs = Object.assign({}, S.info.app_prefs, { followup_days: val }); call("save_app_prefs", { followup_days: val }).then(() => loadApps(true));
+    }
     else if (t.id === "f-headless") { S.form.headless = t.checked; call("save_app_prefs", { headless: t.checked }); }
     else if (t.id === "f-score-all") { S.form.score_all = t.checked; }
     else if (t.id === "ap-headless") { S.apply.headless = t.checked; }
@@ -2079,6 +2101,7 @@
       case "edit-about": return void openAboutYou();
       case "start-tour": return void startTour();
       case "install-browser": await call("ensure_browser"); await refreshInfo(); renderSettings(); watchBrowser(); return;
+      case "nudge-copy": case "nudge-mail": case "nudge-snooze": case "nudge-dismiss": return nudgeAct(d.act, d.nudgeUrl);
       case "export-apps": { const r = await call("export_applications"); toast(r && r.ok ? "Saved " + plural(r.count, "application") + " to Downloads." : (r && r.error) || "Could not export.", r && r.ok ? "" : "bad"); return; }
       case "sync": { if (S.apps.syncing) return; S.apps.syncing = true; renderView(); const r = await call("sync_cloud_now"); S.apps.syncing = false;
         if (r && r.ok) toast(r.pushed ? "Added " + plural(r.pushed, "application") + " to your account." : "Your account is up to date."); else toast((r && r.error) || "Sync failed.", "bad"); await loadApps(true); await refreshInfo(); renderView(); return; }

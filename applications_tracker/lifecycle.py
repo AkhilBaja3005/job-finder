@@ -226,8 +226,25 @@ def reply_summary(rows: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
 
 
 # ── follow-up reminders ──────────────────────────────────────────────────────────
-def reminders(rows: Iterable[Dict[str, Any]], store: Dict[str, Any], today: Optional[date] = None) -> List[Dict[str, Any]]:
-    """Applications still at 'applied' that are 7 or 14+ days old, not snoozed and not marked replied."""
+EMAIL = re.compile(r"^[^@\s<>,;]+@[^@\s<>,;]+\.[^@\s<>,;]+$")
+DEFAULT_FOLLOWUP_DAYS = 7
+
+
+def contact_email(app: Dict[str, Any]) -> str:
+    """The first recruiter email the owner saved for this application. Never guessed."""
+    for c in app.get("contacts") or []:
+        mail = str(c.get("email") or "").strip()
+        if EMAIL.match(mail):
+            return mail
+    return ""
+
+
+def reminders(rows: Iterable[Dict[str, Any]], store: Dict[str, Any], today: Optional[date] = None, after: Optional[int] = None) -> List[Dict[str, Any]]:
+    """Applications still at 'applied' with no reply, not snoozed, not dismissed and not marked replied. Longest wait first.
+
+    `after` is the owner's number of quiet days before one shows up. Without it the older rule applies: 7 or 14+ days.
+    A reply found in the mailbox moves the status past 'applied' (see replies.py), so those rows never get here.
+    Each item carries the recruiter's email only when the owner saved one."""
     today = today or date.today()
     out = []
     for r in rows:
@@ -235,15 +252,26 @@ def reminders(rows: Iterable[Dict[str, Any]], store: Dict[str, Any], today: Opti
             continue
         applied = _day(r.get("applied_on"))
         app = store["apps"].get((r.get("url") or "").strip(), {})
-        if not applied or app.get("replied_on"):
+        if not applied or app.get("replied_on") or app.get("followup_dismissed"):
             continue
         if app.get("snoozed_until") and app["snoozed_until"] > today.isoformat():
             continue
         age = (today - datetime.strptime(applied, "%Y-%m-%d").date()).days
-        due = [d for d in REMINDER_DAYS if age >= d]
+        if after is not None:
+            due = after if age >= max(1, int(after)) else 0
+        else:
+            due = max([d for d in REMINDER_DAYS if age >= d], default=0)
         if due:
-            out.append({"url": r.get("url", ""), "company": r.get("company", ""), "title": r.get("title", ""), "days": age, "due": max(due)})
+            out.append({"url": r.get("url", ""), "company": r.get("company", ""), "title": r.get("title", ""), "days": age, "due": due,
+                        "applied_on": applied, "email": contact_email(app)})
     return sorted(out, key=lambda x: -x["days"])
+
+
+def dismiss_followup(ws: Path, url: str) -> None:
+    """Stops reminding about this application. The tracker row is not touched."""
+    store = load_store(ws)
+    _app(store, url)["followup_dismissed"] = True
+    save_store(ws, store)
 
 
 def snooze(ws: Path, url: str, days: int = 3, today: Optional[date] = None) -> str:
@@ -262,8 +290,10 @@ def mark_replied(ws: Path, url: str, today: Optional[date] = None) -> None:
 
 
 # ── contacts ─────────────────────────────────────────────────────────────────────
-def add_contact(ws: Path, url: str, name: str, linkedin: str = "", last_contact: str = "") -> Dict[str, Any]:
-    name, linkedin = (name or "").strip()[:80], (linkedin or "").strip()[:300]
+def add_contact(ws: Path, url: str, name: str, linkedin: str = "", last_contact: str = "", email: str = "") -> Dict[str, Any]:
+    name, linkedin, email = (name or "").strip()[:80], (linkedin or "").strip()[:300], (email or "").strip()[:120]
+    if email and not EMAIL.match(email):
+        return {"ok": False, "error": "That email address does not look right."}
     if not (url or "").strip() or not name:
         return {"ok": False, "error": "Enter the contact's name."}
     if linkedin and not re.match(r"^https?://", linkedin):
@@ -275,10 +305,10 @@ def add_contact(ws: Path, url: str, name: str, linkedin: str = "", last_contact:
     contacts = _app(store, url)["contacts"]
     for c in contacts:
         if c["name"].lower() == name.lower():
-            c.update({"linkedin": linkedin or c.get("linkedin", ""), "last_contact": last or c.get("last_contact", "")})
+            c.update({"linkedin": linkedin or c.get("linkedin", ""), "last_contact": last or c.get("last_contact", ""), "email": email or c.get("email", "")})
             break
     else:
-        contacts.append({"name": name, "linkedin": linkedin, "last_contact": last})
+        contacts.append({"name": name, "linkedin": linkedin, "last_contact": last, "email": email})
     save_store(ws, store)
     return {"ok": True, "contacts": contacts}
 
@@ -413,9 +443,9 @@ def to_csv(rows: Iterable[Dict[str, Any]], store: Dict[str, Any]) -> str:
     return buf.getvalue()
 
 
-def dashboard(rows: List[Dict[str, Any]], ws: Path, today: Optional[date] = None) -> Dict[str, Any]:
+def dashboard(rows: List[Dict[str, Any]], ws: Path, today: Optional[date] = None, followup_days: Optional[int] = None) -> Dict[str, Any]:
     store = load_store(ws)
-    return {"funnel": funnel(rows, store, today=today), "summary": reply_summary(rows), "reminders": reminders(rows, store, today),
+    return {"funnel": funnel(rows, store, today=today), "summary": reply_summary(rows), "reminders": reminders(rows, store, today, followup_days),
             "referral_nudges": referral_nudges(rows, store, today),
             "pending": store["pending"], "duplicates": duplicate_groups(rows), "confirm_first": CONFIRM_FIRST,
             "confirmed_moves": store["confirmed_moves"], "generated": time.strftime("%Y-%m-%d")}

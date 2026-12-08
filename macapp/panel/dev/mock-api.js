@@ -153,7 +153,7 @@ Applied AI/ML engineer with 3+ years of experience building production GenAI and
 
   const state = {
     workspace: "/Users/akhil/Documents/Job Finder", version: "1.9.1", running: false, chrome_found: true,
-    watchlist: ["DeepMind", "Monzo"], app_prefs: { primary_ai: "auto", headless: false, dock_browser: false, notify: true, tour_done: true },
+    watchlist: ["DeepMind", "Monzo"], app_prefs: { primary_ai: "auto", headless: false, dock_browser: false, notify: true, followup_days: 7, tour_done: true },
     cloud: { configured: true, connected: true, email: "me@example.com", kind: "google" },
     browser: { ready: !q.has("browser"), installing: false, error: "" },
     boards: { ready: !q.has("fresh"), updated: q.has("fresh") ? "" : "2026-11-27" },
@@ -563,12 +563,18 @@ Applied AI/ML engineer with 3+ years of experience building production GenAI and
         funnel: { weeks: Array.from({ length: 8 }, (_, i) => ({ week: wk(i), found: 20 - i, approved: 10 - (i >> 1), applied: 6 + (i % 3), replied: i % 3, interview: i % 2 })), totals: { found: 120, approved: 60, applied: 40, replied: 9, interview: 4 } },
         summary: { by_platform: [{ name: "LinkedIn", applied: 20, replies: 6, interviews: 2, rate: 30 }, { name: "Greenhouse", applied: 10, replies: 1, interviews: 0, rate: 10 }], by_level: [{ name: "Junior", applied: 12, replies: 4, interviews: 2, rate: 33 }, { name: "Unknown", applied: 8, replies: 1, interviews: 0, rate: 13 }] },
         referral_nudges: [{ url: rows[0] ? rows[0].url : "", company: rows[0] ? rows[0].company : "Acme", title: "ML Intern", name: "Sam Patel", linkedin: "https://www.linkedin.com/in/sam-patel", days: 9 }],
-        reminders: [{ url: rows[1] ? rows[1].url : "", company: rows[1] ? rows[1].company : "Acme", title: "Data Intern", days: 9, due: 7 }],
+        reminders: [rows[1], rows[2], rows[3]].map((r, i) => r && ({ url: r.url, company: r.company, title: r.title, days: 9 + 6 * i, due: 7, applied_on: "2026-11-2" + (8 - i), email: i === 0 ? "recruiter@example.com" : "" })).filter(Boolean),
         pending: [{ url: rows[0] ? rows[0].url : "", company: rows[0] ? rows[0].company : "Acme", stage: "interview", subject: "Interview invitation" }],
         duplicates: rows[2] ? { [rows[2].url]: ["Greenhouse"] } : {} };
     },
     get_timeline: async (url) => ({ ok: true, referrals: mockReferrals[url] || [], timeline: [{ kind: "found", label: "Found", date: "2026-11-01", note: "" }, { kind: "approved", label: "Approved", date: "2026-11-02", note: "" }, { kind: "applied", label: "Applied", date: "2026-11-05", note: "" }], contacts: [{ name: "Jo Recruiter", linkedin: "https://www.linkedin.com/in/jo", last_contact: "2026-11-08" }] }),
     confirm_reply_move: async () => ({ ok: true }),
+    nudge_draft: async (url) => {
+      const r = rows.find((x) => x.url === url) || { company: "Acme AI", title: "AI Engineer Intern" }, to = r === rows[1] ? "recruiter@example.com" : "";
+      const subject = "Following up on my " + r.title + " application", body = "Hello " + r.company + " hiring team,\n\nI applied for the " + r.title + " role at " + r.company + " on 28 November 2026 and wanted to check that my application reached the right person. I am still interested in the role and happy to share anything else that would help. If the position has moved on, a short note would be much appreciated. Thank you for your time.\n\nBest regards,\nAlex";
+      return { ok: true, company: r.company, to, subject, body, mailto: to ? "mailto:" + to + "?subject=" + encodeURIComponent(subject) + "&body=" + encodeURIComponent(body) : "" };
+    },
+    dismiss_followup: async () => ({ ok: true }),
     snooze_followup: async () => ({ ok: true, until: "2026-12-05" }),
     mark_replied: async () => ({ ok: true }),
     get_pay_range: async () => ({ ok: true, ...mockPay }),
