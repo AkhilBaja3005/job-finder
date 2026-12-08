@@ -123,3 +123,45 @@ def test_daily_cap_counts_only_todays_submissions(tmp_path, monkeypatch):
     assert outcomes.daily_cap() == 0
     monkeypatch.delenv("MAX_APPLICATIONS_PER_DAY")
     assert outcomes.daily_cap() == 0
+
+
+def _row(url, status, blocker=None, final=""):
+    return {"site": o.site_of(url), "url": url, "status": status, "outcome": o.classify(status), "blocker": blocker, "final_result": final}
+
+
+def test_site_stats_counts_per_ats_and_ranks_blockers():
+    rows = [
+        _row("https://boards.greenhouse.io/a/1", "preview_ready"),
+        _row("https://boards.greenhouse.io/a/2", "success"),
+        _row("https://boards.greenhouse.io/a/3", "failed", "captcha"),
+        _row("https://boards.greenhouse.io/a/4", "failed", "captcha"),
+        _row("https://boards.greenhouse.io/a/5", "needs_review", "login"),
+        _row("https://jobs.ashbyhq.com/b/1", "failed", None, "Timed out before the application finished."),
+        _row("https://careers.example.org/x", "failed", "timeout"),
+        _row("https://jobs.smartrecruiters.com/y", "preview_ready"),
+    ]
+    stats = {s["site"]: s for s in o.site_stats(rows)}
+    assert list(stats) == ["Greenhouse", "Ashby", "other"]            # fixed order, empty sites left out
+    g = stats["Greenhouse"]
+    assert (g["runs"], g["previewed"], g["needs_review"], g["failed"], g["submitted"]) == (5, 1, 1, 2, 1)
+    assert g["top_blockers"] == [{"blocker": "captcha", "count": 2}, {"blocker": "login", "count": 1}]
+    assert stats["Ashby"]["top_blockers"] == [{"blocker": "Timed out before the application finished.", "count": 1}]
+    assert stats["other"]["runs"] == 2 and stats["other"]["previewed"] == 1
+
+
+def test_site_stats_empty_and_text(capsys):
+    assert o.site_stats([]) == []
+    assert "No application runs" in o.format_site_stats([])
+    text = o.format_site_stats(o.site_stats([_row("https://jobs.lever.co/a/1", "failed", "captcha")]))
+    assert "Lever" in text and "captcha (1)" in text
+
+
+def test_outcomes_command_stats_flag(tmp_path, monkeypatch, capsys):
+    import argparse
+    from job_finder.commands import outcomes as cmd
+    o.append_outcome({"url": "https://jobs.lever.co/a/1", "status": "failed", "blocker": "captcha"}, str(tmp_path))
+    monkeypatch.setenv("JOB_FINDER_ROOT", str(tmp_path))
+    cmd.run(argparse.Namespace(stats=True, json=True, questions=False, recent=0))
+    import json as _json
+    data = _json.loads(capsys.readouterr().out)
+    assert data["stats"][0]["site"] == "Lever" and data["stats"][0]["failed"] == 1

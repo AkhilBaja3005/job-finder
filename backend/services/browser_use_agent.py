@@ -49,8 +49,11 @@ try:
         GEMINI_API_KEYS. Whenever a rate limit (429 RESOURCE_EXHAUSTED) or provider failure
         occurs, it seamlessly rotates to the next available Gemini API key and continues.
         """
-        def __init__(self, *args, fallback_pool: Optional[List[Any]] = None, **kwargs):
+        def __init__(self, *args, fallback_pool: Optional[List[Any]] = None, breaker: Any = None, **kwargs):
+            self._breaker = breaker
             self._fallback_pool = list(fallback_pool or [])
+            if breaker is not None:
+                self._fallback_pool = breaker.healthy(self._fallback_pool)
             first_fb = self._fallback_pool.pop(0) if self._fallback_pool else None
             # Handle browser-use 0.13.x vs 1.0.x constructor arguments
             super_kwargs = dict(kwargs)
@@ -59,6 +62,14 @@ try:
             super().__init__(*args, **super_kwargs)
 
         def _try_switch_to_fallback_llm(self, error: Any) -> bool:
+            breaker = getattr(self, "_breaker", None)
+            if breaker is not None:
+                # Circuit breaker: remember which key just failed, and never cascade into a dead or cooling one.
+                breaker.record_error(getattr(self, "llm", None), error)
+                self._fallback_pool = breaker.healthy(self._fallback_pool)
+                current = getattr(self, "_fallback_llm", None)
+                if current is not None and breaker.is_skipped(current) and not getattr(self, "_using_fallback_llm", False):
+                    self._fallback_llm = self._fallback_pool.pop(0) if self._fallback_pool else None
             if getattr(self, "_fallback_llm", None) is None and not self._fallback_pool:
                 return False
             if getattr(self, "_using_fallback_llm", False):
@@ -93,6 +104,11 @@ from config.constants import (
     get_best_flash_lite_model,
     get_best_flash_model
 )
+
+try:
+    from services.key_health import KeyBreaker, preflight as key_preflight
+except ImportError:
+    from backend.services.key_health import KeyBreaker, preflight as key_preflight
 
 # ─────────────────────────────────────────────────────────────────────────────
 # GUARDRAIL CONTROL FLAG
@@ -1389,6 +1405,15 @@ async def run_browser_use_autofill(
 
     # Prepare multi-key fallback pool across all configured GEMINI_API_KEYS
     fallback_llms = get_browser_use_fallback_llms(primary_llm=llm, model_name=model_name)
+    # Check every configured key once, so a dead one is dropped before the first step instead of retried on each.
+    breaker = KeyBreaker()
+    await asyncio.to_thread(key_preflight, [llm, *fallback_llms], breaker)
+    if breaker.is_dead(llm):
+        usable = breaker.healthy(fallback_llms)
+        if usable:
+            llm, fallback_llms = usable[0], usable[1:]
+            print(f"[browser-use] Primary key was dead, starting with {getattr(llm, 'model', 'a fallback model')} instead.")
+    fallback_llms = breaker.healthy(fallback_llms)
     agent_cls = MultiFallbackAgent if MultiFallbackAgent is not None else Agent
     grounding_audit, grounding_kwargs = _grounding_setup(resume_data)
 
@@ -1399,6 +1424,7 @@ async def run_browser_use_autofill(
         # pyrefly: ignore [bad-argument-type]
         llm=llm,
         fallback_pool=fallback_llms,
+        breaker=breaker,
         browser_session=browser_session,
         initial_actions=nav_actions,
         available_file_paths=available_paths,
@@ -1433,6 +1459,8 @@ async def run_browser_use_autofill(
             "steps_taken": 0,
             "is_done": False,
             "blocker": "timeout",
+            "dead_keys": breaker.dead_providers(),
+            "key_warning": breaker.warning(),
             "final_result": "Timed out before the application finished. Needs manual review.",
         }
 
@@ -1465,6 +1493,7 @@ async def run_browser_use_autofill(
             # pyrefly: ignore [bad-argument-type]
             llm=llm,
             fallback_pool=fallback_llms,
+            breaker=breaker,
             browser_session=vision_session,
             initial_actions=nav_actions,  # Fresh BrowserSession needs navigation to target_url
             available_file_paths=available_paths,
@@ -1540,6 +1569,8 @@ async def run_browser_use_autofill(
     return {
         "status": exec_status,
         "blocker": blocker,
+        "dead_keys": breaker.dead_providers(),
+        "key_warning": breaker.warning(),
         "review_screenshot": review_screenshot,
         "job_url": job_url,
         "auto_submit": effective_auto_submit,
