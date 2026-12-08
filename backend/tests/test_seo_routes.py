@@ -23,3 +23,32 @@ def test_titles_differ_and_unknown_is_noindex():
     assert "<title>Home</title>" not in apply_seo(HTML, "platform")
     assert 'content="noindex, follow"' in apply_seo(HTML, "nope")
     assert 'content="noindex, follow"' in apply_seo(HTML, "docs/x")
+
+
+PAGE = HTML.replace(
+    "</head>",
+    '<meta property="og:url" content="x" /><meta property="og:title" content="Home" />'
+    '<meta property="og:description"\n content="d" /><meta property="twitter:title" content="Home" />'
+    '<meta property="twitter:description" content="d" /><meta property="twitter:url" content="x" />'
+    '</head><body><div id="root"></div></body>',
+)
+
+
+def test_routes_prerender_content_in_root():
+    for path in ["", "platform", "docs", "contact", "guide", "support"]:
+        out = apply_seo(PAGE, path)
+        assert '<div id="root"><main data-prerender="1"><h1>' in out
+        assert 'href="/docs"' in out
+
+
+def test_og_twitter_per_route():
+    out = apply_seo(PAGE, "docs")
+    assert 'property="og:url" content="https://www.job-finder.space/docs"' in out
+    assert 'property="og:title" content="JobFinder Docs' in out
+    assert 'property="twitter:title" content="JobFinder Docs' in out
+    assert 'property="og:description"\n content="How JobFinder works' in out
+    assert 'property="twitter:description" content="How JobFinder works' in out
+
+
+def test_unknown_path_has_no_prerender():
+    assert "data-prerender" not in apply_seo(PAGE, "nope")
