@@ -1,5 +1,29 @@
 # Changelog
 
+## 2.0.1
+
+### Added
+- No reply yet follow-up reminders
+- Pre-submit summary in the real-submit confirmation
+- Slim first-run checklist (resume, AI key, Chrome sign-ins, mailbox) and per-version update banner dismissal
+- Crawlable SEO pages, API key health check, per-site apply stats
+- Product Hunt review and SitePatent badges in the landing footer
+- Collapsible grounding audit card (per job, hide, clear)
+- Notifications, salary check, referrals, backup/demo, job profiles, Gmail sign-in
+- Sign in to LinkedIn, Google or Indeed in the scan browser from the Before-you-run panel
+
+### Fixed
+- A finished preview run no longer hangs on browser shutdown
+- Per-route canonical, title and description; noindex unknown paths; refresh sitemap and robots
+- Tones, Compare and Interview prep layouts, 'Use this one'; reply detection ignores receipts
+- Readable Sign out button, remove the sync key box (extension 3.8.1), grounding audit shows plain questions
+- Keep the scan Chrome profile in the user's data folder, not inside the app
+- Cover-letter tones run together, time out, and report errors instead of sitting on 'Writing…'
+- Chrome logins check, hide Before-you-run, Activity header
+
+### Changed
+- Break the scanner import cycle, remove unused laya_dom_agent and resume_generator
+
 ## 2.0.0
 
 ### Added
