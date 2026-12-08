@@ -6,6 +6,18 @@
 
 <div align="center">
 
+<img src="docs/screenshots/review.png" alt="Job Finder: Review screen with scored jobs, platform, pay and visa" width="860">
+
+<sub>Sample data. Review scored jobs, approve the ones you want, then preview or submit applications.</sub>
+
+<br><br>
+
+<img src="docs/screenshots/apply.png" alt="Job Finder: Apply screen with preview mode and daily cap" width="425"> <img src="docs/screenshots/applications.png" alt="Job Finder: Applications screen with weekly funnel, replies and follow-ups" width="425">
+
+</div>
+
+<div align="center">
+
 **Production-ready, local-first & cloud-deployable autonomous career agent, ATS resume tailor & job search copilot.**
 
 [![Python](https://img.shields.io/badge/Python-3.11%2B%20%7C%203.12%20%7C%203.14-blue?logo=python&logoColor=white)](https://www.python.org/)
