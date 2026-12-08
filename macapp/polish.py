@@ -105,15 +105,15 @@ def find_changelog(extra: Optional[List[Path]] = None) -> str:
 
 
 # ── first-run checklist ─────────────────────────────────────────────────────────
-def onboarding_steps(signed_in: bool, profile_exists: bool, gemini_set: bool, test_scan_done: bool, dismissed: bool = False) -> Dict[str, Any]:
+def onboarding_steps(profile_exists: bool, key_set: bool, mailbox_set: bool, dismissed: bool = False, collapsed: bool = False) -> Dict[str, Any]:
+    """Checklist for the Search screen. The Chrome sign-in step is added by the panel from the preflight it already loads."""
     steps = [
-        {"id": "signin", "label": "Sign in", "done": bool(signed_in), "hint": "Sign in with Google so your applications sync.", "goto": "settings"},
-        {"id": "cv", "label": "Add your CV", "done": bool(profile_exists), "hint": "Build your profile from your resume.", "goto": "settings", "act": "build-profile"},
-        {"id": "gemini", "label": "Add a Gemini key", "done": bool(gemini_set), "hint": "A free key scores jobs by meaning, not just keywords.", "goto": "settings"},
-        {"id": "scan", "label": "Run a test scan", "done": bool(test_scan_done), "hint": "Use Dry-run on the Search page; nothing is saved.", "goto": "search"},
+        {"id": "cv", "label": "Resume added", "done": bool(profile_exists), "goto": "settings", "act": "build-profile", "button": "Add resume"},
+        {"id": "key", "label": "AI key added", "done": bool(key_set), "goto": "settings", "button": "Add key"},
+        {"id": "mailbox", "label": "Mailbox connected for replies", "done": bool(mailbox_set), "goto": "settings", "button": "Connect"},
     ]
     done = sum(1 for s in steps if s["done"])
-    return {"steps": steps, "done": done, "total": len(steps), "complete": done == len(steps), "dismissed": bool(dismissed)}
+    return {"steps": steps, "done": done, "total": len(steps), "complete": done == len(steps), "dismissed": bool(dismissed), "collapsed": bool(collapsed)}
 
 
 def scan_logged(logs: Path) -> bool:

@@ -126,6 +126,7 @@
     const host = $("#health-slot");
     if (host) host.innerHTML = html;
     const pf = $("#preflight"); if (pf) pf.outerHTML = preflightHtml();
+    const ob = $("#onboarding"); if (ob) { const h = onboardingHtml(); if (h) ob.outerHTML = h; else ob.remove(); }
   }
   function fmtWait(sec) { const m = Math.floor(sec / 60), s2 = sec % 60; return m + ":" + String(s2).padStart(2, "0"); }
   function tickCooldown() {
@@ -225,10 +226,10 @@
     if (S.update && S.update.newer) chip.textContent = "Version " + S.update.latest + " is available";
   }
 
+  function updateDismissedFor(v) { try { return localStorage.getItem("jf.updateDismissed") === String(v); } catch (_) { return S.updateDismissed === String(v); } }
   function updateBannerHtml() {
-    if (S.updateDismissed) return "";
     const u = S.update && S.update.newer ? { available: true, latest: S.update.latest, url: S.update.url } : (S.info && S.info.update);
-    if (!u || !u.available) return "";
+    if (!u || !u.available || updateDismissedFor(u.latest)) return "";
     return '<div class="next-banner" role="region" aria-label="App update">' +
       '<span class="nb-dot"></span>' +
       '<div class="nb-body"><span class="nb-title">Job Finder ' + esc(u.latest) + ' is available</span></div>' +
@@ -1883,7 +1884,9 @@
         return;
       }
       case "dismiss-update": {
-        S.updateDismissed = true;
+        const u = S.update && S.update.newer ? S.update : (S.info && S.info.update) || {};
+        S.updateDismissed = String(u.latest || "");
+        try { localStorage.setItem("jf.updateDismissed", S.updateDismissed); } catch (_) {}
         renderView();
         return;
       }
@@ -2352,12 +2355,29 @@
   }
 
   /* First-run checklist */
+  function onboardingSteps() {
+    const o = S.info && S.info.onboarding; if (!o) return [];
+    const steps = o.steps.map((st) => Object.assign({}, st));
+    const keys = Object.values((S.info && S.info.keys) || {}).filter((k) => k.set).length;
+    const pf = S.health.preflight, gem = pf && pf.items.find((i) => i.id === "gemini"), chrome = pf && pf.items.find((i) => i.id === "chrome");
+    const key = steps.find((st) => st.id === "key");
+    if (key && key.done && keys === 1 && S.info.keys.gemini && S.info.keys.gemini.set && gem && gem.level === "bad") { key.done = false; key.label = "AI key rejected"; key.button = "Fix key"; }
+    const at = steps.findIndex((st) => st.id === "key") + 1;
+    steps.splice(at, 0, { id: "chrome", label: "Chrome signed in to LinkedIn, Google, Indeed", done: !!(chrome && chrome.level === "ok"), pending: !pf, signin: true });
+    return steps;
+  }
   function onboardingHtml() {
     const o = S.info && S.info.onboarding;
-    if (!o || o.dismissed || o.complete) return "";
-    return '<section class="card" aria-label="Getting started"><div class="card-head"><h2>Get started</h2><span class="sub num">' + o.done + " of " + o.total + ' done</span><div class="right"><button class="btn" data-act="start-demo">Try with sample data</button><button class="btn quiet" data-act="onb-dismiss">Hide</button></div></div><div class="checklist">' +
-      o.steps.map((st) => '<div class="check ' + (st.done ? "done" : "") + '"><span class="tick">' + icon("check") + '</span><div><div class="t">' + esc(st.label) + (st.done ? ' <span class="sr-only">(done)</span>' : "") + '</div><div class="d">' + esc(st.hint) + "</div></div>" +
-        (st.done ? "" : '<button class="btn" data-goto="' + esc(st.goto) + '">Go</button>') + "</div>").join("") + "</div></section>";
+    if (!o || o.dismissed) return "";
+    const steps = onboardingSteps(), done = steps.filter((st) => st.done).length;
+    if (done === steps.length) return "";
+    const open = !o.collapsed;
+    const act = (st) => st.done || st.pending ? "" : st.signin
+      ? '<span class="onb-acts">' + [["linkedin", "LinkedIn"], ["google", "Google"], ["indeed", "Indeed"]].map(([k, l]) => '<button type="button" class="btn quiet" data-act="open-scan-browser" data-site="' + k + '">' + l + "</button>").join("") + "</span>"
+      : '<button class="btn" ' + (st.act ? 'data-act="' + esc(st.act) + '"' : 'data-goto="' + esc(st.goto) + '"') + ">" + esc(st.button || "Go") + "</button>";
+    return '<section class="card onb" id="onboarding" aria-label="Getting started"><div class="card-head"><h2>Get started</h2><span class="sub num">' + done + " of " + steps.length + ' done</span><div class="right">' +
+      '<button class="btn quiet" data-act="onb-toggle" aria-expanded="' + open + '" aria-controls="onb-body">' + (open ? "Collapse" : "Show") + '</button><button class="btn quiet" data-act="onb-dismiss">Hide</button></div></div>' +
+      (open ? '<div class="checklist" id="onb-body">' + steps.map((st) => '<div class="check ' + (st.done ? "done" : "") + '"><span class="tick">' + icon("check") + '</span><div class="t">' + esc(st.label) + (st.done ? ' <span class="sr-only">(done)</span>' : "") + "</div>" + act(st) + "</div>").join("") + "</div>" : "") + "</section>";
   }
 
   /* Log viewer and diagnostics */
@@ -2449,6 +2469,7 @@
       case "view-logs": return void openLogViewer();
       case "copy-diag": return void copyDiagnostics();
       case "show-shortcuts": return void showShortcuts();
+      case "onb-toggle": { const o = S.info && S.info.onboarding; if (o) { o.collapsed = !o.collapsed; call("collapse_onboarding", o.collapsed); renderView(); } return; }
       case "onb-dismiss": call("dismiss_onboarding"); if (S.info && S.info.onboarding) S.info.onboarding.dismissed = true; return void renderView();
     }
   });
