@@ -445,6 +445,16 @@ Applied AI/ML engineer with 3+ years of experience building production GenAI and
       const ready = mockJobs.filter((j) => j.approved && mockPacks[j.id] && mockPacks[j.id].state === "signed_off").map((j) => ({ ...j }));
       return { ok: true, jobs: ready, cap: { used: capUsed, limit: capLimit } };
     },
+    presubmit_summary: async (limit) => {
+      await wait(60);
+      const ready = mockJobs.filter((j) => j.approved && mockPacks[j.id] && mockPacks[j.id].state === "signed_off").slice(0, (limit && limit.limit) || 5);
+      return { ok: true, jobs: ready.map((j, i) => ({
+        id: j.id, company: j.company, role: j.role, url: j.url || "", cv: i === 2 ? "master" : "pack", cover_letter: "pack", previewed: true,
+        ungrounded: i === 0 ? ["Expected salary"] : [], unanswered: i === 1 ? ["Earliest start date", "Referral name"] : [],
+        no_sponsorship: i === 1,
+        warnings: [].concat(i === 0 ? ["1 not traced to your profile"] : [], i === 1 ? ["2 unanswered", "Says no visa sponsorship"] : [], i === 2 ? ["Master CV, no pack CV"] : []),
+      })) };
+    },
     start_apply: async (options) => {
       activeTask = "apply";
       activeScript = options && options.mode === "submit" ? applySubmitScript : applyPreviewScript;

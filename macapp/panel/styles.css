@@ -230,6 +230,10 @@ tbody tr:hover { background: var(--fill); }
 .dialog h2 { font-size: 15px; font-weight: 650; margin-bottom: 6px; } .dialog p { color: var(--text-2); }
 .dialog ul { margin: 10px 0 0; padding: 10px 14px; list-style: none; border-radius: var(--r-md); background: var(--fill); color: var(--text); display: flex; flex-direction: column; gap: 3px; }
 .dialog ul li span { color: var(--text-2); }
+.ps-list { margin-top: 10px; max-height: 40vh; overflow-y: auto; border: .5px solid var(--line-strong); border-radius: var(--r-md); }
+.ps-row { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; } .ps-row + .ps-row { border-top: .5px solid var(--line-strong); }
+.ps-job { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; } .ps-job span { color: var(--text-2); font-size: 13px; }
+.ps-chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .dialog .btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 .toasts { position: fixed; right: 20px; bottom: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 60; }
 .toast { display: flex; align-items: center; gap: 9px; max-width: 360px; padding: 10px 14px; border-radius: var(--r-md); background: var(--text); color: var(--bg); box-shadow: var(--shadow-2); animation: pop .16s ease-out; }

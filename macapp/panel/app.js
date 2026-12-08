@@ -1247,6 +1247,15 @@
     renderRunStatus(); renderLog(true);
   }
 
+  /* ── Pre-submit summary (rows inside the real-submit confirmation dialog) ── */
+  function presubmitListHtml(rows) {
+    return '<div class="ps-list" role="list">' + rows.map((r) =>
+      '<div class="ps-row" role="listitem"><div class="ps-job"><b>' + esc(r.company) + '</b><span>' + esc(r.role) + "</span></div>" +
+      '<div class="ps-chips">' + (r.warnings && r.warnings.length
+        ? r.warnings.map((w) => '<span class="badge warn" title="' + esc([].concat(r.ungrounded || [], r.unanswered || []).join("; ")) + '">' + esc(w) + "</span>").join("")
+        : '<span class="badge good">Ready</span>') + "</div></div>").join("") + "</div>";
+  }
+
   async function startApply() {
     const ap = S.apply;
     if (!ap.jobs || !ap.jobs.length) { toast("No signed-off jobs ready.", "bad"); return; }
@@ -1259,10 +1268,14 @@
         if (!again || again.unanswered.some((k) => k === "work_authorization" || k === "requires_sponsorship" || k === "notice_period")) return;
       }
       const count = Math.min(ap.jobs.length, Number(ap.limit) || ap.jobs.length);
+      const sum = await call("presubmit_summary", { limit: Number(ap.limit) || 5 });   // extra gate: what will go out, per job
+      const rows = sum && sum.ok && sum.jobs && sum.jobs.length ? sum.jobs : null;
       const ok = await dialog({
-        title: "Submit " + plural(count, "application") + "?", icon: "alert", danger: true, confirm: "Submit now",
-        body: "<p>The agent will fill in and submit applications using your signed-off CV and cover letter. This cannot be undone.</p><ul>" +
-          "<li>Queued: <span>" + plural(count, "signed-off job") + "</span></li>" +
+        title: rows ? "Submit " + plural(rows.length, "application") + "?" : "Submit " + plural(count, "application") + "?", icon: "alert", danger: true,
+        confirm: rows ? "Submit " + plural(rows.length, "application") : "Submit now",
+        body: "<p>The agent will fill in and submit applications using your signed-off CV and cover letter. This cannot be undone.</p>" +
+          (rows ? presubmitListHtml(rows) : "") + "<ul>" +
+          (rows ? "" : "<li>Queued: <span>" + plural(count, "signed-off job") + "</span></li>") +
           "<li>Daily cap: <span>" + (ap.cap.limit ? ap.cap.used + " of " + ap.cap.limit + " used today" : ap.cap.used + " today, no limit") + "</span></li></ul>",
       });
       if (!ok) return;
