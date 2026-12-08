@@ -189,13 +189,21 @@ def logs_dir() -> Path:
     return Path(override) / "logs" if override else platform_support.logs_base(APP_NAME)
 
 
-APP_PREF_KEYS = ("primary_ai", "headless", "tour_done", "dock_browser", "daily_cap", "notify")
+APP_PREF_KEYS = ("primary_ai", "headless", "tour_done", "dock_browser", "daily_cap", "notify", "followup_days")
+
+
+def followup_days() -> int:
+    """Quiet days before an application shows under "No reply yet" (default 7, kept between 3 and 60)."""
+    try:
+        return max(3, min(60, int(load_app_config().get("followup_days") or 7)))
+    except (TypeError, ValueError):
+        return 7
 
 
 def load_app_prefs() -> Dict[str, Any]:
     cfg = load_app_config()
     return {"primary_ai": cfg.get("primary_ai", "auto"), "headless": bool(cfg.get("headless", False)),
-            "dock_browser": bool(cfg.get("dock_browser", False)), "notify": bool(cfg.get("notify", True)),
+            "dock_browser": bool(cfg.get("dock_browser", False)), "notify": bool(cfg.get("notify", True)), "followup_days": followup_days(),
             "tour_done": bool(cfg.get("tour_done")) or os.environ.get("JOB_FINDER_APP_SELFTEST") == "1"}
 
 
@@ -1612,6 +1620,22 @@ def _alert_replies(ws: Path, changes: List[Dict[str, str]]) -> None:
         log.debug("reply notification skipped", exc_info=True)
 
 
+def waiting_followups(ws: Path) -> List[Dict[str, Any]]:
+    """Applications with no reply for the owner's number of days (not snoozed or dismissed), longest wait first."""
+    from applications_tracker import lifecycle
+    return lifecycle.reminders(read_tracker(ws, 20000), lifecycle.load_store(ws), after=followup_days())
+
+
+def _alert_followups(ws: Path) -> None:
+    """Once a day, after the mailbox check: how many applications have had no reply. Never an error."""
+    try:
+        if load_app_prefs()["notify"]:
+            import alerts
+            alerts.notify_followups(ws, waiting_followups(ws), notify)
+    except Exception:  # noqa: BLE001
+        log.debug("follow-up notification skipped", exc_info=True)
+
+
 def _alert_closing(ws: Path, rows: List[Dict[str, Any]]) -> None:
     try:
         if load_app_prefs()["notify"]:
@@ -1642,6 +1666,7 @@ def check_replies(ws: Path) -> Dict[str, Any]:
     from applications_tracker import lifecycle
     split = lifecycle.queue_or_apply(ws, changes)       # the first few moves wait for the owner's yes
     applied = [c for c in split["apply"] if set_application_stage(ws, c["url"], c["stage"]).get("ok")]
+    _alert_followups(ws)
     return {"ok": True, "checked": len(messages), "updated": len(applied), "changes": [{"company": c["company"], "stage": c["stage"]} for c in applied],
             "pending": len(lifecycle.pending_moves(ws))}
 
@@ -3123,7 +3148,7 @@ class Api:
         """Funnel by week, replies by platform and level, follow-up reminders, suggestions waiting for a yes, and twin jobs."""
         from applications_tracker import lifecycle
         ws = workspace_dir()
-        return {"ok": True, **lifecycle.dashboard(read_tracker(ws, 20000), ws)}
+        return {"ok": True, **lifecycle.dashboard(read_tracker(ws, 20000), ws, followup_days=followup_days())}
 
     def get_timeline(self, url: str) -> Dict[str, Any]:
         from applications_tracker import lifecycle
@@ -3138,14 +3163,29 @@ class Api:
         from applications_tracker import lifecycle
         return {"ok": True, "until": lifecycle.snooze(workspace_dir(), url, days)}
 
+    # ── "No reply yet": follow-up drafts for applications nobody answered. Nothing is ever sent from here. ──
+    def nudge_draft(self, url: str) -> Dict[str, Any]:
+        """The template follow-up for one waiting application: {to, subject, body, mailto}. 'to' is empty unless a recruiter email is saved."""
+        from applications_tracker import followups
+        ws = workspace_dir()
+        item = next((x for x in waiting_followups(ws) if x["url"] == (url or "").strip()), None)
+        if item is None:
+            return {"ok": False, "error": "That application is no longer waiting for a reply."}
+        return {"ok": True, "company": item["company"], **followups.draft(item, read_preferences(ws).get("candidate_name") or "")}
+
+    def dismiss_followup(self, url: str) -> Dict[str, Any]:
+        from applications_tracker import lifecycle
+        lifecycle.dismiss_followup(workspace_dir(), url)
+        return {"ok": True}
+
     def mark_replied(self, url: str) -> Dict[str, Any]:
         from applications_tracker import lifecycle
         lifecycle.mark_replied(workspace_dir(), url)
         return {"ok": True}
 
-    def save_contact(self, url: str, name: str, linkedin: str = "", last_contact: str = "") -> Dict[str, Any]:
+    def save_contact(self, url: str, name: str, linkedin: str = "", last_contact: str = "", email: str = "") -> Dict[str, Any]:
         from applications_tracker import lifecycle
-        return lifecycle.add_contact(workspace_dir(), url, name, linkedin, last_contact)
+        return lifecycle.add_contact(workspace_dir(), url, name, linkedin, last_contact, email)
 
     def save_referral(self, url: str, name: str, linkedin: str = "", asked_on: str = "", status: str = "asked", last_follow_up: str = "") -> Dict[str, Any]:
         from applications_tracker import lifecycle

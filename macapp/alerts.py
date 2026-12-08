@@ -84,6 +84,21 @@ def notify_closing(ws: Path, rows: List[Dict[str, Any]], count_closing: Callable
     return len(fresh)
 
 
+def notify_followups(ws: Path, items: List[Dict[str, Any]], send: Callable[[str, str], None], today: Optional[date] = None) -> int:
+    """One notification a day for applications with no reply yet (the daily run). Silent when there are none or it already spoke today."""
+    if not items:
+        return 0
+    day = (today or date.today()).isoformat()
+    state = _load(ws)
+    if state.get("followups") == day:
+        return 0
+    from applications_tracker.followups import nudge_text
+    send("Job Finder: no reply yet", nudge_text(len(items), str(items[0].get("company") or "") or None))
+    state["followups"] = day
+    _save(ws, state)
+    return len(items)
+
+
 # ── weekly error summary ─────────────────────────────────────────────────────────
 CAUSES = [
     ("blocked", "Sites blocking the scraper", re.compile(r"cloudflare|circuit breaker ON|challenge triggered|HTTP Error 403|status=403", re.I),

@@ -85,7 +85,7 @@ def test_contacts_validate_update_and_remove(tmp_path):
     assert "YYYY" in lc.add_contact(tmp_path, "u", "Jo", "", "yesterday")["error"]
     assert lc.add_contact(tmp_path, "u", "Jo", "https://linkedin.com/in/jo", "2026-12-01")["ok"]
     out = lc.add_contact(tmp_path, "u", "jo", "", "2026-12-02")
-    assert out["contacts"] == [{"name": "Jo", "linkedin": "https://linkedin.com/in/jo", "last_contact": "2026-12-02"}]
+    assert out["contacts"] == [{"name": "Jo", "linkedin": "https://linkedin.com/in/jo", "last_contact": "2026-12-02", "email": ""}]
     assert lc.remove_contact(tmp_path, "u", "JO")["contacts"] == []
 
 

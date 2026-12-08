@@ -195,3 +195,11 @@ def test_update_banner_is_dismissed_per_version_and_check_fails_silently():
     assert 'localStorage.setItem("jf.updateDismissed"' in APP_JS and "updateDismissedFor(u.latest)" in APP_JS
     assert 'data-act="dismiss-update"' in APP_JS and 'data-url="' in APP_JS
     assert 'call("check_update").then((x) => { if (x && x.ok)' in APP_JS
+
+
+def test_no_reply_card_uses_data_act_not_data_key():
+    block = APP_JS[APP_JS.index("No reply yet (follow-up reminders)"):APP_JS.index("Referral asks")]
+    assert "data-key" not in block
+    for act in ("nudge-copy", "nudge-mail", "nudge-snooze", "nudge-dismiss"):
+        assert f'case "{act}"' in APP_JS
+    assert "navigator.clipboard" in block and "mailto" in block
