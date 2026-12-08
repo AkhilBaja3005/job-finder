@@ -93,6 +93,7 @@ def build_parser(version: str) -> argparse.ArgumentParser:
     )
     outcomes_parser.add_argument("--json", action="store_true", help="Print results as JSON")
     outcomes_parser.add_argument("--recent", type=int, default=0, help="Also list the last N attempts with their reason and screenshot")
+    outcomes_parser.add_argument("--stats", action="store_true", help="Per ATS site (Greenhouse, Ashby, Lever, Workday, LinkedIn, other): previewed, needs review, failed, submitted, and the top blockers")
     outcomes_parser.add_argument("--questions", action="store_true", help="List the form questions the agent met most often")
 
     # 2. Apply subcommand
