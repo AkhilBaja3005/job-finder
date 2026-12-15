@@ -269,4 +269,6 @@ def test_app_api_exposes_site_health_and_digest(tmp_path, monkeypatch):
     monkeypatch.setattr(panel, "workspace_dir", lambda: tmp_path)
     api = panel.Api.__new__(panel.Api)
     api._ws_env = lambda ws: nullcontext()
-    assert api.site_health()["ok"] and api.weekly_digest(7)["ok"]
+    health, digest = api.site_health(), api.weekly_digest(7)
+    assert health["ok"], health
+    assert digest["ok"], digest
