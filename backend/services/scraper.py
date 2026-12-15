@@ -467,6 +467,31 @@ async def scrape_job_description(url: str, browser=None, on_log=None) -> dict:
         except Exception:
             pass
 
+    # Fast path for Ashby URLs (jobs.ashbyhq.com/{org}/{job_id}): the public job-board API lists every posting with its text
+    if "ashbyhq.com" in url:
+        try:
+            import httpx
+            m = re.search(r'ashbyhq\.com/([^/?#]+)/([0-9a-fA-F\-]{36})', url)
+            if m:
+                org, jid = m.group(1), m.group(2).lower()
+                async with httpx.AsyncClient(timeout=8.0) as client:
+                    resp = await client.get(f"https://api.ashbyhq.com/posting-api/job-board/{org}")
+                    if resp.status_code == 200:
+                        for job in resp.json().get("jobs", []):
+                            if str(job.get("id", "")).lower() == jid or jid in str(job.get("jobUrl", "")).lower():
+                                full_desc = (job.get("descriptionPlain") or clean_html_to_markdown(job.get("descriptionHtml") or "")).strip()
+                                if len(full_desc) > 50:
+                                    res = {"title": job.get("title") or "Job Posting", "company": org, "description": full_desc,
+                                           "markdown": full_desc, "url": url}
+                                    try:
+                                        cache_set(url, res)
+                                    except Exception:
+                                        pass
+                                    return res
+                                break
+        except Exception:
+            pass
+
     # Fast path for Jobserve URLs: direct job ID resolution or keyword query
     if "jobserve.com" in url:
         try:
