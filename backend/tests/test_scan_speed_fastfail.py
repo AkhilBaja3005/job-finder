@@ -269,6 +269,10 @@ def test_app_api_exposes_site_health_and_digest(tmp_path, monkeypatch):
     monkeypatch.setattr(panel, "workspace_dir", lambda: tmp_path)
     api = panel.Api.__new__(panel.Api)
     api._ws_env = lambda ws: nullcontext()
+    monkeypatch.setattr(panel, "GATE_ENABLED", True)
+    monkeypatch.setattr(panel, "session_status", lambda *a, **k: {"signed_in": False})
+    assert api.site_health().get("signed_out") and api.weekly_digest(7).get("signed_out")      # the sign-in gate covers both
+    monkeypatch.setattr(panel, "GATE_ENABLED", False)
     health, digest = api.site_health(), api.weekly_digest(7)
     assert health["ok"], health
     assert digest["ok"], digest
