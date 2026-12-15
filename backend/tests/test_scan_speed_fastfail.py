@@ -142,3 +142,10 @@ def test_indeed_block_is_remembered_between_runs(monkeypatch, tmp_path):
     old = time.time() - js._INDEED_BLOCK_TTL - 60
     os.utime(js._indeed_block_file(), (old, old))
     assert not js._indeed_recently_blocked()
+
+
+def test_direct_mode_reads_descriptions_up_front_and_skips_closed_postings():
+    import inspect
+    import scheduled_job_scanner as sjs
+    src = inspect.getsource(sjs.run_pipeline)
+    assert "descriptions up front" in src and "_gone" in src

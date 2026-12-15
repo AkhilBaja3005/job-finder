@@ -1561,6 +1561,23 @@ async def run_pipeline(
     cand_email = candidate.get("email") or os.getenv("NOTIFY_EMAIL", "")
     EMAIL_BATCH_SIZE = int(os.getenv("JOB_FINDER_EMAIL_BATCH_SIZE", "20"))
 
+    # Read the job descriptions up front, several at a time, so the apply loop below is not stuck fetching one page per job.
+    _need = [j for j in jobs if not j.get("is_top_applicant")
+             and (len((j.get("description") or "").strip()) < 100 or j.get("estimated", False))
+             and (j.get("url") or j.get("apply_url"))
+             and normalize_job_url(j.get("url") or j.get("apply_url") or "") not in existing_urls
+             and not _hopeless_estimate(j, min_ats_score)]
+    if _need:
+        _t_pre = time.perf_counter()
+        print(f"[Scanner] Reading {len(_need)} job descriptions up front ({int(os.getenv('JOB_FINDER_SCAN_READERS', '10') or 10)} at a time)...")
+        _psem = asyncio.Semaphore(int(os.getenv("JOB_FINDER_SCAN_READERS", "10") or 10))
+
+        async def _pre(j):
+            async with _psem:
+                return await fetch_live_jd_and_score(j, candidate)
+        _ok = await asyncio.gather(*[_pre(j) for j in _need], return_exceptions=True)
+        print(f"[Scanner] Read {sum(1 for r in _ok if r is True)}/{len(_need)} descriptions in {time.perf_counter() - _t_pre:.0f}s.")
+
     for idx, job in enumerate(jobs, start=1):
         title = job.get("title", "Role")
         company = job.get("company", "Company")
@@ -1665,7 +1682,8 @@ async def run_pipeline(
 
                     # If bot-blocked or empty, and running locally, attempt browser-use fallback to solve Turnstile
                     is_cloud = any(os.getenv(v) for v in ("RENDER", "RAILWAY_ENVIRONMENT", "RAILWAY_PROJECT_ID", "FLY_APP_NAME", "SPACE_ID", "HF_SPACE_ID")) or os.getenv("ENVIRONMENT") == "production"
-                    if (is_blocked or not scraped_jd or len(scraped_jd) < 100) and not is_cloud:
+                    _gone = isinstance(live_scraped, dict) and "404" in str(live_scraped.get("error") or "")   # the posting is closed: no browser agent can read it
+                    if (is_blocked or not scraped_jd or len(scraped_jd) < 100) and not is_cloud and not _gone:
                         print(f"[{idx}/{len(jobs)}] Cloudflare verification detected on Indeed. Activating local browser-use agent to solve Turnstile...")
                         try:
                             from services.browser_use_agent import extract_jd_with_browser_use
