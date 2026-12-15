@@ -37,7 +37,7 @@ Last updated by: Antigravity on branch `feat/anthropic-thinking-tailor-ui-polish
 - [x] Show progress in the app ("N/total, about M min left") so a long step does not look stuck.
 - [ ] Run `job-finder boards refresh` on a schedule (index was 5 days old).
 
-Shipped in the follow-up PR: tailored-CV cache keyed on master CV + profile + JD (never stale), expand round capped at 5 titles (JOB_FINDER_EXPAND_QUERIES). Already existed: scheduled boards refresh (app), no-guess BLOCKED gate, per-site apply stats, funnel/reply dashboard. Still open: batched LLM scoring, parallel apply, topic/level filter in --auto-apply, hosted keys with quota, weekly email digest, interview-prep in the app, per-site failure flags in the UI (UI agent). Already in main: dead-key skipping and LinkedIn 429/empty-page stop.
+Shipped: tailored-CV cache, expand cap 5, batched LLM scoring (opt-in: JOB_FINDER_FIT_BATCH=N, per-job fallback), --auto-apply topic/level filter and --parallel N (default 1), `job-finder digest [--send]`, Api `site_health` and `weekly_digest` (contract updated; UI agent adds them to the dev mock and shows flagged sites). Already existed: scheduled boards refresh, no-guess BLOCKED gate, per-site stats, funnel dashboard, interview_prep Api. Still open: hosted keys with quota (needs a backend and billing design), a scheduled weekly digest send, the UI for site_health (UI agent).
 
 ## Next step
 - Wait for CI checks on PR #134 (`CI Verification & Tests`, `Mac arm64`, `Mac x64`, `Windows`) to finish green, then merge PR #134.

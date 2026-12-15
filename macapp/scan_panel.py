@@ -2631,6 +2631,26 @@ class Api:
             from services import pack_extras
             return pack_extras.interview_prep(cand, jd, str(row.get("Job Role") or ""), str(row.get("Company") or ""))
 
+    def site_health(self) -> Dict[str, Any]:
+        """How often applications went through, per job site, with `flagged: true` on sites that keep failing."""
+        try:
+            from applications_tracker.digest import site_health
+            from applications_tracker.outcomes import read_outcomes
+            with self._ws_env(workspace_dir()):
+                return {"ok": True, "sites": site_health(read_outcomes(str(workspace_dir())))}
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "error": str(exc)}
+
+    def weekly_digest(self, days: int = 7) -> Dict[str, Any]:
+        """The weekly summary as text, to show in the app."""
+        try:
+            from applications_tracker.digest import build_weekly_digest
+            from applications_tracker.outcomes import read_outcomes
+            subject, body = build_weekly_digest(read_outcomes(str(workspace_dir())), days=max(1, int(days or 7)))
+            return {"ok": True, "subject": subject, "text": body}
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "error": str(exc)}
+
     def _slots_path(self) -> Path:
         return workspace_dir() / "interview_slots.json"
 

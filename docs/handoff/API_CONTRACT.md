@@ -59,3 +59,12 @@ Compiling needs Tectonic on the computer (`available: false` otherwise; the stan
 | `remove_confirmed_experience(skill)` | `{ok, items}` |
 
 This is the only path by which a skill that the resume does not show can reach a CV. The skill is listed in the chosen skill group (default "Additional skills") on CVs built afterwards; the evidence sentence is used to check claims and is never printed on the CV. The pack's `evidence_panel.keywords_confirmed` lists the job keywords that are met this way.
+
+## Reliability and weekly summary (added by the logic agent; the UI agent adds these to the dev mock)
+| Method | Returns |
+|---|---|
+| `site_health()` | `{ok, sites: [{site, attempts, submitted, failed, needs_review, rate, flagged, top_blockers: [{blocker, count}]}]}`. `rate` is the percent submitted (null with no real attempts; practice runs are left out). `flagged` is true when a site has at least 5 real attempts and under 40% submitted: show a warning on it. |
+| `weekly_digest(days=7)` | `{ok, subject, text}`: the plain-text weekly summary. The same text is emailed by `job-finder digest --send`. |
+
+`interview_prep(job_id)` already exists (Documents tab). `job-finder scan --auto-apply` now takes `--topic`, `--level` and `--parallel N`.
+
