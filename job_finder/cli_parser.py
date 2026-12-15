@@ -81,6 +81,7 @@ def build_parser(version: str) -> argparse.ArgumentParser:
     scanner_parser.add_argument("--score-all", action="store_true", help="Also AI-score experienced roles (default: only intern and graduate roles)")
     scanner_parser.add_argument("--no-boards", action="store_true", help="Skip the company-board index (Greenhouse / Lever / Ashby boards)")
     scanner_parser.add_argument("--dry-run", action="store_true", help="Search and filter only: print the whole funnel and every dropped title, write nothing, score nothing")
+    scanner_parser.add_argument("--parallel", type=int, default=None, help="With --auto-apply: apply to this many jobs at a time (default 1; env JOB_FINDER_APPLY_PARALLEL)")
     scanner_parser.add_argument("--direct", action="store_true", help="Bypass the Excel staged workflow: scan, tailor, and apply directly in one pass")
     scanner_parser.add_argument("--auto-apply", "--auto-submit", dest="auto_apply", action="store_true", help="Direct mode: scan and automatically submit applications without the Excel staged workflow")
     scanner_parser.add_argument("--timeout", type=float, default=300.0, help="Direct mode autofill session timeout in seconds (default: 300s)")
@@ -95,6 +96,10 @@ def build_parser(version: str) -> argparse.ArgumentParser:
     outcomes_parser.add_argument("--recent", type=int, default=0, help="Also list the last N attempts with their reason and screenshot")
     outcomes_parser.add_argument("--stats", action="store_true", help="Per ATS site (Greenhouse, Ashby, Lever, Workday, LinkedIn, other): previewed, needs review, failed, submitted, and the top blockers")
     outcomes_parser.add_argument("--questions", action="store_true", help="List the form questions the agent met most often")
+
+    digest_parser = subparsers.add_parser("digest", help="Weekly summary: applications submitted, what needs you, sites that keep failing")
+    digest_parser.add_argument("--days", type=int, default=7, help="How many days to cover (default: 7)")
+    digest_parser.add_argument("--send", action="store_true", help="Email it to the address in your profile (or NOTIFY_EMAIL)")
 
     # 2. Apply subcommand
     apply_parser = subparsers.add_parser(

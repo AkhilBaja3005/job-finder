@@ -149,3 +149,130 @@ def test_direct_mode_reads_descriptions_up_front_and_skips_closed_postings():
     import scheduled_job_scanner as sjs
     src = inspect.getsource(sjs.run_pipeline)
     assert "descriptions up front" in src and "_gone" in src
+
+
+def test_tailored_cv_is_reused_and_never_stale(monkeypatch, tmp_path):
+    from job_finder_mcp.tools import autofill_tools as at
+    calls = {"n": 0}
+    monkeypatch.setattr(at, "_get_master_latex_source", lambda: "\\documentclass{x}\\begin{document}A\\end{document}")
+    monkeypatch.setattr(at, "compile_and_check_page_metrics", lambda *a, **k: (1, None))
+    monkeypatch.setattr(at, "apply_latex_hotfix", lambda raw, *a, **k: raw)
+    import utils.latex_utils as lu
+    monkeypatch.setattr(lu, "inject_tailored_slots", lambda **k: "\\documentclass{x}\\begin{document}B\\end{document}")
+    monkeypatch.setattr("services.session_store._ensure_resume_cls", lambda d: None)
+
+    def fake_run(cmd, **k):
+        calls["n"] += 1
+        (tmp_path / "tailored_resume_Acme.pdf").write_bytes(b"%PDF")
+        return type("P", (), {"returncode": 0, "stderr": ""})()
+    monkeypatch.setattr(at.subprocess, "run", fake_run)
+    args = dict(jd_text="python " * 30, job_title="ML", company="Acme", candidate_info={"name": "Ada"}, out_dir=str(tmp_path), missing_skills=["python"])
+    assert at.build_and_compile_tailored_pdf(**args)
+    (tmp_path / "tailored_resume_Acme.pdf").unlink()
+    assert at.build_and_compile_tailored_pdf(**args)        # second run: from the cache, no compile
+    assert calls["n"] == 1 and (tmp_path / "tailored_resume_Acme.pdf").exists()
+    args["candidate_info"] = {"name": "Ada", "skills": ["new"]}   # profile edited: must rebuild
+    assert at.build_and_compile_tailored_pdf(**args)
+    assert calls["n"] == 2
+
+
+# ── batched scoring, direct-mode filter, parallel apply ──────────────────────
+def _analysis(i):
+    return {"index": i, "requirements": [
+        {"text": "Python", "importance": "must", "category": "skill", "verdict": "yes", "evidence": "x"},
+        {"text": "SQL", "importance": "nice", "category": "skill", "verdict": "no", "evidence": ""}],
+        "knockouts": [], "role_fit": 70, "summary": f"job {i}", "closing_date": "", "closing_date_quote": ""}
+
+
+def test_batch_scores_all_jobs_with_one_call(monkeypatch, tmp_path):
+    import json
+    from backend.services import fit_scorer as fs
+    monkeypatch.setattr(fs, "_cache_path", lambda: str(tmp_path / "fit.db"))
+    calls = []
+
+    def llm(prompt):
+        calls.append(prompt)
+        return json.dumps({"analyses": [_analysis(0), _analysis(1), _analysis(2)]})
+    items = [{"title": f"T{i}", "company": "C", "jd": "python sql " * 30} for i in range(3)]
+    out = fs.analyze_fit_batch({"name": "Ada"}, items, None, llm)
+    assert len(calls) == 1 and all(r is not None and r.overall > 0 for r in out)
+
+
+def test_batch_falls_back_per_job_when_the_answer_misses_one(monkeypatch, tmp_path):
+    import json
+    from backend.services import fit_scorer as fs
+    monkeypatch.setattr(fs, "_cache_path", lambda: str(tmp_path / "fit.db"))
+    n = {"calls": 0}
+
+    def llm(prompt):
+        n["calls"] += 1
+        if "analyses" in prompt:
+            return json.dumps({"analyses": [_analysis(0)]})          # job 1 missing
+        a = _analysis(0); a.pop("index")
+        return json.dumps(a)                                          # single-job answer
+    items = [{"title": f"T{i}", "company": "C", "jd": "python sql " * 30} for i in range(2)]
+    out = fs.analyze_fit_batch({"name": "Ada"}, items, None, llm)
+    assert all(r is not None for r in out) and n["calls"] == 2
+
+
+def test_score_job_batches_when_enabled(monkeypatch, tmp_path):
+    import json
+    from backend.services import fit_scorer as fs
+    monkeypatch.setattr(fs, "_cache_path", lambda: str(tmp_path / "fit.db"))
+    monkeypatch.setenv("JOB_FINDER_FIT_BATCH", "2")
+    calls = []
+
+    def fake_batch(candidate, items, level, llm):
+        calls.append(len(items))
+        return [fs.score_from_analysis(fs.normalize_analysis(_analysis(i), it["jd"])) for i, it in enumerate(items)]
+    monkeypatch.setattr(fs, "analyze_fit_batch", fake_batch)
+    jobs = [{"title": "A", "company": "x", "description": "python " * 40}, {"title": "B", "company": "y", "description": "sql " * 40}]
+
+    async def go():
+        cand = {"name": "Ada"}
+        return await asyncio.gather(*[fs.score_job(j, cand) for j in jobs])
+    assert asyncio.run(go()) == [True, True]
+    assert calls == [2] and all(j["scoring"] == "AI" for j in jobs)
+
+
+def test_direct_mode_has_topic_level_and_parallel_options():
+    import inspect
+    import scheduled_job_scanner as sjs
+    params = inspect.signature(sjs.run_pipeline).parameters
+    assert {"topic", "level", "parallel"} <= set(params)
+    from job_finder import cli_parser
+    args = cli_parser.build_parser("test").parse_args(["scan", "--auto-apply", "--topic", "ml", "--level", "experienced", "--parallel", "2"])
+    assert args.parallel == 2 and args.topic == "ml"
+
+
+def test_site_health_flags_failing_sites_and_digest_lists_them():
+    from applications_tracker import digest
+    now = time.strftime("%Y-%m-%dT%H:%M:%S")
+    rows = ([{"time": now, "url": "https://boards.greenhouse.io/a/jobs/1", "status": "failed", "outcome": "failed", "title": "T", "company": "C", "submitted_for_real": True}] * 5
+            + [{"time": now, "url": "https://jobs.lever.co/a/1", "status": "success", "outcome": "submitted", "title": "L", "company": "D", "submitted_for_real": True}] * 5)
+    health = {h["site"]: h for h in digest.site_health(rows)}
+    assert health["Greenhouse"]["flagged"] and health["Greenhouse"]["rate"] == 0
+    assert not health["Lever"]["flagged"] and health["Lever"]["rate"] == 100
+    subject, body = digest.build_weekly_digest(rows)
+    assert "5 submitted" in subject and "Greenhouse" in body and "keep failing" in body
+    assert "No applications this week" in digest.build_weekly_digest([])[1]
+
+
+def test_app_api_exposes_site_health_and_digest(tmp_path, monkeypatch):
+    import importlib
+    from contextlib import nullcontext
+    from pathlib import Path
+    macapp = Path(__file__).resolve().parents[2] / "macapp"
+    sys.path.insert(0, str(macapp))
+    sys.path.insert(0, str(macapp.parent / "backend"))
+    panel = importlib.import_module("scan_panel")
+    monkeypatch.setattr(panel, "workspace_dir", lambda: tmp_path)
+    api = panel.Api.__new__(panel.Api)
+    api._ws_env = lambda ws: nullcontext()
+    monkeypatch.setattr(panel, "GATE_ENABLED", True)
+    monkeypatch.setattr(panel, "session_status", lambda *a, **k: {"signed_in": False})
+    assert api.site_health().get("signed_out") and api.weekly_digest(7).get("signed_out")      # the sign-in gate covers both
+    monkeypatch.setattr(panel, "GATE_ENABLED", False)
+    health, digest = api.site_health(), api.weekly_digest(7)
+    assert health["ok"], health
+    assert digest["ok"], digest

@@ -1230,7 +1230,7 @@ async def run_scan(
     if expand and spec and spec.topics and not top_applicant_only:
         used_queries = {q.lower() for q in target_roles} | {t.lower() for t in spec.topics}
         for rnd in range(1, expand + 1):
-            more_q = _snowball_queries([j for j in fresh if j.get("_tier", "Core") == "Core"], used_queries, cap=8,
+            more_q = _snowball_queries([j for j in fresh if j.get("_tier", "Core") == "Core"], used_queries, cap=int(os.getenv("JOB_FINDER_EXPAND_QUERIES", "5") or 5),
                                        accept=lambda q: spec.tier(q) == "Core")   # learn from the exact niche only
             if not more_q:
                 break
@@ -1442,7 +1442,10 @@ async def run_pipeline(
     auto_submit_override: Optional[bool] = None,
     top_applicant_only: Optional[bool] = None,
     sponsor_only: Optional[bool] = None,
-    skip_portals: Optional[str] = None
+    skip_portals: Optional[str] = None,
+    topic: Optional[str] = None,
+    level: Optional[str] = None,
+    parallel: Optional[int] = None,
 ):
     profile = load_profile_data()
     candidate = profile.get("candidate", {})
@@ -1513,6 +1516,15 @@ async def run_pipeline(
         if _req_kw else None
     )
     keywords = ", ".join(target_roles)
+    # The same topic/level rules the normal scan uses, so direct mode never applies to off-topic or wrong-level roles.
+    direct_spec = None
+    if topic or level:
+        try:
+            direct_spec = resolve_spec(topic=topic, level=level, role=None, prefs=prefs)
+        except Exception as _se:
+            print(f"[Scanner] Note: could not read --topic/--level ({_se}); not filtering by them.")
+    if direct_spec is not None:
+        print(f"Filter: {direct_spec.describe()}")
     target_locations = [location_override] if location_override else prefs.get("target_locations", ["London, UK"])
     location = target_locations[0] if target_locations else "London, UK"
     raw_timeframe = timeframe_override or prefs.get("timeframe", "48h")
@@ -1544,6 +1556,7 @@ async def run_pipeline(
         skip_portals=skip_portals,
         top_applicant_only=top_applicant_only,
         headless=headless,
+        title_filter=((lambda t: direct_spec.matches(t or "")[0]) if direct_spec is not None else None),
     )
 
     print(f"\n[Scanner] Total unique postings discovered and queued: {len(jobs)} ({len(jobs) - merged_count} primary scored + {merged_count} from Indeed/EST)")
@@ -1577,6 +1590,111 @@ async def run_pipeline(
                 return await fetch_live_jd_and_score(j, candidate)
         _ok = await asyncio.gather(*[_pre(j) for j in _need], return_exceptions=True)
         print(f"[Scanner] Read {sum(1 for r in _ok if r is True)}/{len(_need)} descriptions in {time.perf_counter() - _t_pre:.0f}s.")
+
+    try:
+        apply_parallel = max(1, int(parallel if parallel is not None else os.getenv("JOB_FINDER_APPLY_PARALLEL", "1") or 1))
+    except ValueError:
+        apply_parallel = 1
+    apply_sem = asyncio.Semaphore(apply_parallel)
+    pending_applies: list = []
+    if apply_parallel > 1:
+        print(f"[Scanner] Applying to up to {apply_parallel} jobs at a time.")
+
+    async def _apply_one(url, title, company, score, pdf_to_submit):
+        """Apply to one job and record how it ended. Runs inline, or several at a time when JOB_FINDER_APPLY_PARALLEL > 1."""
+        _attempt_started = time.time()
+        res = await apply_to_job(
+            url=url,
+            candidate=candidate,
+            resume_path=pdf_to_submit,
+            title=title,
+            company=company,
+            auto_submit=disable_guardrails,
+            timeout_seconds=autofill_timeout,
+            max_steps=steps_limit,
+            model_name=model_override,
+            headless_override=headless
+        )
+
+        # Post-Submission Verification Check
+        res_status = res.get("status") if isinstance(res, dict) else ""
+        final_res = str(res.get("final_result", "")) if isinstance(res, dict) else ""
+
+        # Keep a record of how this attempt ended, for the per-site success rates (`job-finder outcomes`).
+        try:
+            from applications_tracker.outcomes import append_outcome
+        except ImportError:
+            from outcomes import append_outcome  # type: ignore
+        _info = res if isinstance(res, dict) else {}
+        append_outcome({
+            "url": url, "company": company, "title": title, "status": res_status, "blocker": _info.get("blocker"),
+            "model": _info.get("model_used"), "steps": _info.get("steps_taken"), "seconds": round(time.time() - _attempt_started),
+            "screenshot": _info.get("review_screenshot"), "final_result": final_res, "submitted_for_real": bool(disable_guardrails),
+            "usage": _info.get("usage") or {},
+            "dead_keys": _info.get("dead_keys") or [],
+            "questions": _info.get("questions") or [],
+        })
+
+        if disable_guardrails:
+            if res_status == "success":
+                print(f"   Application verified & submitted successfully for {title} @ {company}")
+                await update_application_status(url, "applied")
+                app_record = {
+                    "title": title,
+                    "company": company,
+                    "url": url,
+                    "ats_score": score
+                }
+                applied_applications.append(app_record)
+                batch_applied_buffer.append(app_record)
+            else:
+                fail_reason = final_res or "Form validation error or unconfirmed submission"
+                print(f"   Submission verification failed for {title} @ {company}: {fail_reason}")
+                await update_application_status(url, "Needs Review (Unsubmitted)")
+                fail_record = {
+                    "title": title,
+                    "company": company,
+                    "url": url,
+                    "reason": fail_reason[:150]
+                }
+                failed_applications.append(fail_record)
+                batch_failed_buffer.append(fail_record)
+        elif isinstance(res, dict) and res.get("blocker"):
+            blocker = res.get("blocker")
+            print(f"   Human-only blocker ({blocker}) for {title} @ {company}; needs manual completion.")
+            await update_application_status(url, f"Needs Review (Blocked: {blocker})")
+            blocked_record = {
+                "title": title,
+                "company": company,
+                "url": url,
+                "reason": f"Blocked by {blocker}. " + (final_res[:120] if final_res else "")
+            }
+            failed_applications.append(blocked_record)
+            batch_failed_buffer.append(blocked_record)
+        else:
+            await update_application_status(url, "Ready to Apply (Reviewed)")
+            preview_record = {
+                "title": title,
+                "company": company,
+                "url": url,
+                "reason": "Preview Mode (Guardrails Enabled) — Filled form & ready to submit"
+            }
+            failed_applications.append(preview_record)
+            batch_failed_buffer.append(preview_record)
+
+        # Batch notification check: Every 20 processed jobs, dispatch intermediate email and continue
+        total_in_batch = len(batch_applied_buffer) + len(batch_failed_buffer)
+        if total_in_batch >= EMAIL_BATCH_SIZE:
+            print(f"\n[Scanner] Processed {total_in_batch} jobs in current batch (limit: {EMAIL_BATCH_SIZE}). Dispatching progress email before continuing...")
+            try:
+                if batch_applied_buffer:
+                    notify_user_of_applied_applications(list(batch_applied_buffer), to_email=cand_email)
+                    batch_applied_buffer.clear()
+                if batch_failed_buffer:
+                    notify_user_of_failed_applications(list(batch_failed_buffer), to_email=cand_email)
+                    batch_failed_buffer.clear()
+            except Exception as b_mail_err:
+                print(f"[Scanner] Note: Batch notification error: {b_mail_err}")
 
     for idx, job in enumerate(jobs, start=1):
         title = job.get("title", "Role")
@@ -1612,6 +1730,12 @@ async def run_pipeline(
         if any(bad in title_lower for bad in irrelevant_keywords):
             print(f"[{idx}/{len(jobs)}] ⏭Skipping irrelevant non-technical posting: {title} @ {company}")
             continue
+
+        if direct_spec is not None:
+            _fits, _spec_why = direct_spec.matches(title)
+            if not _fits:
+                print(f"[{idx}/{len(jobs)}] Skipping (topic/level filter: {_spec_why}): {title} @ {company}")
+                continue
 
         if required_title_re and not required_title_re.search(title_lower):
             print(f"[{idx}/{len(jobs)}] Skipping title without required keyword ({', '.join(_req_kw)}): {title} @ {company}")
@@ -1838,99 +1962,15 @@ async def run_pipeline(
                 applied_attempts += 1
                 disp_total = str(max_applications) if max_applications > 0 else "∞"
                 print(f"[Scanner] Dispatching application ({applied_attempts}/{disp_total})...")
-                _attempt_started = time.time()
-                res = await apply_to_job(
-                    url=url,
-                    candidate=candidate,
-                    resume_path=pdf_to_submit,
-                    title=title,
-                    company=company,
-                    auto_submit=disable_guardrails,
-                    timeout_seconds=autofill_timeout,
-                    max_steps=steps_limit,
-                    model_name=model_override,
-                    headless_override=headless
-                )
-
-                # Post-Submission Verification Check
-                res_status = res.get("status") if isinstance(res, dict) else ""
-                final_res = str(res.get("final_result", "")) if isinstance(res, dict) else ""
-
-                # Keep a record of how this attempt ended, for the per-site success rates (`job-finder outcomes`).
-                try:
-                    from applications_tracker.outcomes import append_outcome
-                except ImportError:
-                    from outcomes import append_outcome  # type: ignore
-                _info = res if isinstance(res, dict) else {}
-                append_outcome({
-                    "url": url, "company": company, "title": title, "status": res_status, "blocker": _info.get("blocker"),
-                    "model": _info.get("model_used"), "steps": _info.get("steps_taken"), "seconds": round(time.time() - _attempt_started),
-                    "screenshot": _info.get("review_screenshot"), "final_result": final_res, "submitted_for_real": bool(disable_guardrails),
-                    "usage": _info.get("usage") or {},
-                    "dead_keys": _info.get("dead_keys") or [],
-                    "questions": _info.get("questions") or [],
-                })
-
-                if disable_guardrails:
-                    if res_status == "success":
-                        print(f"   Application verified & submitted successfully for {title} @ {company}")
-                        await update_application_status(url, "applied")
-                        app_record = {
-                            "title": title,
-                            "company": company,
-                            "url": url,
-                            "ats_score": score
-                        }
-                        applied_applications.append(app_record)
-                        batch_applied_buffer.append(app_record)
-                    else:
-                        fail_reason = final_res or "Form validation error or unconfirmed submission"
-                        print(f"   Submission verification failed for {title} @ {company}: {fail_reason}")
-                        await update_application_status(url, "Needs Review (Unsubmitted)")
-                        fail_record = {
-                            "title": title,
-                            "company": company,
-                            "url": url,
-                            "reason": fail_reason[:150]
-                        }
-                        failed_applications.append(fail_record)
-                        batch_failed_buffer.append(fail_record)
-                elif isinstance(res, dict) and res.get("blocker"):
-                    blocker = res.get("blocker")
-                    print(f"   Human-only blocker ({blocker}) for {title} @ {company}; needs manual completion.")
-                    await update_application_status(url, f"Needs Review (Blocked: {blocker})")
-                    blocked_record = {
-                        "title": title,
-                        "company": company,
-                        "url": url,
-                        "reason": f"Blocked by {blocker}. " + (final_res[:120] if final_res else "")
-                    }
-                    failed_applications.append(blocked_record)
-                    batch_failed_buffer.append(blocked_record)
+                if apply_parallel <= 1:
+                    await _apply_one(url, title, company, score, pdf_to_submit)
                 else:
-                    await update_application_status(url, "Ready to Apply (Reviewed)")
-                    preview_record = {
-                        "title": title,
-                        "company": company,
-                        "url": url,
-                        "reason": "Preview Mode (Guardrails Enabled) — Filled form & ready to submit"
-                    }
-                    failed_applications.append(preview_record)
-                    batch_failed_buffer.append(preview_record)
+                    async def _guarded(u=url, t=title, c=company, sc=score, pdf=pdf_to_submit):
+                        async with apply_sem:
+                            await _apply_one(u, t, c, sc, pdf)
+                    pending_applies.append(asyncio.create_task(_guarded()))
 
-                # Batch notification check: Every 20 processed jobs, dispatch intermediate email and continue
-                total_in_batch = len(batch_applied_buffer) + len(batch_failed_buffer)
-                if total_in_batch >= EMAIL_BATCH_SIZE:
-                    print(f"\n[Scanner] Processed {total_in_batch} jobs in current batch (limit: {EMAIL_BATCH_SIZE}). Dispatching progress email before continuing...")
-                    try:
-                        if batch_applied_buffer:
-                            notify_user_of_applied_applications(list(batch_applied_buffer), to_email=cand_email)
-                            batch_applied_buffer.clear()
-                        if batch_failed_buffer:
-                            notify_user_of_failed_applications(list(batch_failed_buffer), to_email=cand_email)
-                            batch_failed_buffer.clear()
-                    except Exception as b_mail_err:
-                        print(f"[Scanner] Note: Batch notification error: {b_mail_err}")
+    await asyncio.gather(*pending_applies, return_exceptions=True)
 
     print(f"\n[Scanner] Scan complete! Discovered & processed {new_jobs_added} new postings ({direct_applied_count} direct applied, {tailored_count} tailored).")
 

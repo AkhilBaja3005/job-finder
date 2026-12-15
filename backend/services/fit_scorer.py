@@ -391,26 +391,84 @@ def analyze_fit(candidate: dict, title: str, company: str, jd_text: str, level: 
     return score_from_analysis(analysis)
 
 
+# ─── batched scoring: several jobs in one LLM call ───────────────────────────
+def _batch_schema():
+    from pydantic import BaseModel
+    one = _schema()
+
+    class Item(one):  # type: ignore[misc, valid-type]
+        index: int
+
+    class Batch(BaseModel):
+        analyses: List[Item]
+
+    return Batch
+
+
+def _build_batch_prompt(profile_text: str, items: List[dict], level: Optional[str]) -> str:
+    head = _build_prompt(profile_text, "{title}", "{company}", "{jd}", level)
+    rules = head.split("JOB: {title}")[0]
+    jobs = "\n\n".join(f"=== JOB {i} ===\nJOB: {it['title']} at {it['company']}\nJOB DESCRIPTION:\n{it['jd'][:MAX_JD_CHARS // 2]}"
+                       for i, it in enumerate(items))
+    return (rules.replace("screening one candidate against one job", "screening one candidate against several jobs, each judged on its own")
+            + f"\nReturn JSON {{\"analyses\": [...]}} with exactly one entry per job below, each with the fields above plus \"index\" "
+              f"(the job number).\n\n{jobs}\n\nCANDIDATE PROFILE:\n{profile_text}\n")
+
+
+def analyze_fit_batch(candidate: dict, items: List[dict], level: Optional[str] = None,
+                      llm: Optional[Callable[..., str]] = None) -> List[Any]:
+    """Score several jobs with one LLM call. `items` = [{"title","company","jd"}]. Returns one FitResult (or None) per item, in order.
+    Cached jobs are answered from the cache; any job the batch answer does not cover validly is scored alone, so a bad batch never
+    costs a job its score."""
+    out: List[Any] = [None] * len(items)
+    profile_text = candidate_profile_text(candidate)
+    todo = []
+    for i, it in enumerate(items):
+        try:
+            if len((it.get("jd") or "").strip()) < 100:
+                continue
+            key = hashlib.sha256(f"{PROMPT_VERSION}|{level}|{it['title']}|{it['company']}|{profile_text}|{it['jd'][:MAX_JD_CHARS]}".encode()).hexdigest()
+            cached = _cache_get(key)
+            if cached:
+                res = score_from_analysis(cached)
+                res.from_cache = True
+                out[i] = res
+            else:
+                todo.append((i, key))
+        except Exception:
+            continue
+    if len(todo) >= 2 and time.time() >= _disabled_until:
+        try:
+            raw = (llm or (lambda p: _default_llm(p, _batch_schema())))(_build_batch_prompt(profile_text, [items[i] for i, _ in todo], level))
+            data = json.loads(re.sub(r"^```(?:json)?\s*|\s*```$", "", str(raw).strip()))
+            for entry in (data.get("analyses") if isinstance(data, dict) else data) or []:
+                n = int(entry.get("index"))
+                if not 0 <= n < len(todo):
+                    continue
+                i, key = todo[n]
+                analysis = normalize_analysis(entry, items[i]["jd"])
+                if len(analysis["requirements"]) >= 2 and out[i] is None:
+                    _cache_put(key, analysis)
+                    out[i] = score_from_analysis(analysis)
+            _note_success()
+        except Exception:
+            _note_failure()
+    for i, _key in todo:
+        if out[i] is None:                         # not covered by the batch: score it alone
+            try:
+                out[i] = analyze_fit(candidate, items[i]["title"], items[i]["company"], items[i]["jd"], level, llm if llm else None)
+            except Exception:
+                out[i] = None
+    return out
+
+
 def fit_summary_line(res: FitResult, max_gaps: int = 3) -> str:
     """One line for the tracker: why, plus the top gaps."""
     gaps = "; ".join(res.missing[:max_gaps])
     return (res.summary + (f" Gaps: {gaps}." if gaps else "")).strip()
 
 
-async def score_job(job: dict, candidate: dict, level: Optional[str] = None, timeout: float = 90.0,
-                    llm: Optional[Callable[[str], str]] = None) -> bool:
-    """
-    Score a job dict in place (same keys the keyword scorer sets, plus fit_summary / scoring / knockout /
-    llm_closing_date). Returns True when the AI analysis succeeded; False leaves the job untouched.
-    """
-    try:
-        res = await asyncio.wait_for(asyncio.to_thread(
-            analyze_fit, candidate, job.get("title") or "", job.get("company") or "",
-            job.get("description") or "", level, llm), timeout=timeout)
-    except (FitUnavailable, asyncio.TimeoutError):
-        return False
-    except Exception:
-        return False
+def _apply_result(job: dict, res) -> None:
     job.update({
         "ats_score": res.overall, "score": res.overall, "skills_score": res.skills_score,
         "exp_score": res.experience_score, "role_fit_score": res.role_fit,
@@ -419,4 +477,65 @@ async def score_job(job: dict, candidate: dict, level: Optional[str] = None, tim
         "knockout": None if res.eligible else res.knockout_reason,
         "llm_closing_date": res.closing_date.isoformat() if res.closing_date else None,
     })
+
+
+_pending: Dict[Any, dict] = {}
+
+
+async def _score_batched(job: dict, candidate: dict, level: Optional[str], size: int, llm=None) -> bool:
+    """Collect jobs for half a second (or until `size` are waiting) and score them with one LLM call."""
+    loop = asyncio.get_running_loop()
+    slot = _pending.setdefault((id(loop), id(candidate), level), {"items": [], "futs": [], "timer": None})
+    fut = loop.create_future()
+    slot["items"].append({"title": job.get("title") or "", "company": job.get("company") or "", "jd": job.get("description") or ""})
+    slot["futs"].append(fut)
+
+    async def flush(sl=slot):
+        items, futs, sl["items"], sl["futs"], sl["timer"] = sl["items"], sl["futs"], [], [], None
+        try:
+            results = await asyncio.to_thread(analyze_fit_batch, candidate, items, level, llm)
+        except Exception:
+            results = [None] * len(items)
+        for f, r in zip(futs, results):
+            if not f.done():
+                f.set_result(r)
+
+    if len(slot["items"]) >= size:
+        if slot["timer"]:
+            slot["timer"].cancel()
+        asyncio.ensure_future(flush())
+    elif slot["timer"] is None:
+        slot["timer"] = loop.call_later(0.5, lambda: asyncio.ensure_future(flush()))
+    res = await fut
+    if res is None:
+        return False
+    _apply_result(job, res)
+    return True
+
+
+async def score_job(job: dict, candidate: dict, level: Optional[str] = None, timeout: float = 90.0,
+                    llm: Optional[Callable[[str], str]] = None) -> bool:
+    """
+    Score a job dict in place (same keys the keyword scorer sets, plus fit_summary / scoring / knockout /
+    llm_closing_date). Returns True when the AI analysis succeeded; False leaves the job untouched.
+    JOB_FINDER_FIT_BATCH=N (N > 1) scores up to N waiting jobs per LLM call; the default (1) scores each job alone.
+    """
+    try:
+        size = int(os.getenv("JOB_FINDER_FIT_BATCH", "1") or 1)
+    except ValueError:
+        size = 1
+    if size > 1:
+        try:
+            return await asyncio.wait_for(_score_batched(job, candidate, level, size, llm), timeout=timeout)
+        except Exception:
+            return False
+    try:
+        res = await asyncio.wait_for(asyncio.to_thread(
+            analyze_fit, candidate, job.get("title") or "", job.get("company") or "",
+            job.get("description") or "", level, llm), timeout=timeout)
+    except (FitUnavailable, asyncio.TimeoutError):
+        return False
+    except Exception:
+        return False
+    _apply_result(job, res)
     return True

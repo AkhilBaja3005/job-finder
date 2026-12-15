@@ -37,6 +37,9 @@ def run(args: argparse.Namespace):
             top_applicant_only=True if getattr(args, "top_applicant", False) else None,
             sponsor_only=True if getattr(args, "sponsor_only", False) else None,
             skip_portals=getattr(args, "skip_portals", None),
+            topic=getattr(args, "topic", None),
+            level=getattr(args, "level", None) if getattr(args, "level", None) not in (None, "") else None,
+            parallel=getattr(args, "parallel", None),
         ))
         return
 

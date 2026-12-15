@@ -180,6 +180,11 @@ def _dispatch(args):
         from job_finder.commands.outcomes import run as _run
         _run(args)
 
+    elif args.subcommand == "digest":
+        load_workspace_env()
+        from job_finder.commands.digest import run as _run
+        _run(args)
+
     elif args.subcommand == "add":
         load_workspace_env()
         from job_finder.commands.add import run as _run
