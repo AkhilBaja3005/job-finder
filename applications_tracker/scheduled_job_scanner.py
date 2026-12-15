@@ -1230,7 +1230,7 @@ async def run_scan(
     if expand and spec and spec.topics and not top_applicant_only:
         used_queries = {q.lower() for q in target_roles} | {t.lower() for t in spec.topics}
         for rnd in range(1, expand + 1):
-            more_q = _snowball_queries([j for j in fresh if j.get("_tier", "Core") == "Core"], used_queries, cap=8,
+            more_q = _snowball_queries([j for j in fresh if j.get("_tier", "Core") == "Core"], used_queries, cap=int(os.getenv("JOB_FINDER_EXPAND_QUERIES", "5") or 5),
                                        accept=lambda q: spec.tier(q) == "Core")   # learn from the exact niche only
             if not more_q:
                 break

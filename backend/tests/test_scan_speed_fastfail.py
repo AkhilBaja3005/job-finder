@@ -149,3 +149,28 @@ def test_direct_mode_reads_descriptions_up_front_and_skips_closed_postings():
     import scheduled_job_scanner as sjs
     src = inspect.getsource(sjs.run_pipeline)
     assert "descriptions up front" in src and "_gone" in src
+
+
+def test_tailored_cv_is_reused_and_never_stale(monkeypatch, tmp_path):
+    from job_finder_mcp.tools import autofill_tools as at
+    calls = {"n": 0}
+    monkeypatch.setattr(at, "_get_master_latex_source", lambda: "\\documentclass{x}\\begin{document}A\\end{document}")
+    monkeypatch.setattr(at, "compile_and_check_page_metrics", lambda *a, **k: (1, None))
+    monkeypatch.setattr(at, "apply_latex_hotfix", lambda raw, *a, **k: raw)
+    import utils.latex_utils as lu
+    monkeypatch.setattr(lu, "inject_tailored_slots", lambda **k: "\\documentclass{x}\\begin{document}B\\end{document}")
+    monkeypatch.setattr("services.session_store._ensure_resume_cls", lambda d: None)
+
+    def fake_run(cmd, **k):
+        calls["n"] += 1
+        (tmp_path / "tailored_resume_Acme.pdf").write_bytes(b"%PDF")
+        return type("P", (), {"returncode": 0, "stderr": ""})()
+    monkeypatch.setattr(at.subprocess, "run", fake_run)
+    args = dict(jd_text="python " * 30, job_title="ML", company="Acme", candidate_info={"name": "Ada"}, out_dir=str(tmp_path), missing_skills=["python"])
+    assert at.build_and_compile_tailored_pdf(**args)
+    (tmp_path / "tailored_resume_Acme.pdf").unlink()
+    assert at.build_and_compile_tailored_pdf(**args)        # second run: from the cache, no compile
+    assert calls["n"] == 1 and (tmp_path / "tailored_resume_Acme.pdf").exists()
+    args["candidate_info"] = {"name": "Ada", "skills": ["new"]}   # profile edited: must rebuild
+    assert at.build_and_compile_tailored_pdf(**args)
+    assert calls["n"] == 2

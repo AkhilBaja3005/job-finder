@@ -187,6 +187,15 @@ def _get_master_latex_source() -> Optional[str]:
     return None
 
 
+def _tailor_cache_key(master_latex: str, jd_text: str, job_title: str, company: str,
+                      candidate_info: Dict[str, Any], missing_skills: Optional[List[str]]) -> str:
+    """Hash of everything the tailored CV depends on. Editing the master CV or the profile changes it, so a cached PDF is never stale."""
+    import hashlib
+    blob = json.dumps([master_latex, jd_text, job_title, company, candidate_info, list(missing_skills or [])],
+                      sort_keys=True, default=str)
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:32]
+
+
 def build_and_compile_tailored_pdf(
     jd_text: str,
     job_title: str,
@@ -206,6 +215,19 @@ def build_and_compile_tailored_pdf(
 
     os.makedirs(out_dir, exist_ok=True)
     base_dir = _get_base_dirs()
+
+    safe_company = "".join(c for c in company if c.isalnum() or c in ("-", "_")).strip() or "Company"
+    cache_dir = os.path.join(out_dir, ".tailor_cache")
+    cache_key = _tailor_cache_key(master_latex, jd_text, job_title, company, candidate_info, missing_skills)
+    cached_pdf = os.path.join(cache_dir, f"{cache_key}.pdf")
+    if os.path.exists(cached_pdf):
+        target = os.path.join(out_dir, f"tailored_resume_{safe_company}.pdf")
+        try:
+            shutil.copy2(cached_pdf, target)
+            print(f"[tailor_resume] Same CV, job and profile as before: reused the saved tailored PDF ({target})")
+            return target
+        except OSError:
+            pass
 
     # Ensure resume.cls is available in the target build directory
     _this_file = os.path.abspath(__file__)
@@ -285,7 +307,6 @@ def build_and_compile_tailored_pdf(
 
     final_latex = apply_latex_hotfix(raw_tailored, opt_scale, opt_ls, master_latex)
 
-    safe_company = "".join(c for c in company if c.isalnum() or c in ("-", "_")).strip() or "Company"
     tex_filename = f"tailored_resume_{safe_company}.tex"
     pdf_filename = f"tailored_resume_{safe_company}.pdf"
     tex_path = os.path.join(out_dir, tex_filename)
@@ -307,6 +328,11 @@ def build_and_compile_tailored_pdf(
     )
     if proc.returncode == 0 and os.path.exists(pdf_path):
         print(f"[tailor_resume] Successfully compiled 1-page tailored PDF: {pdf_path}")
+        try:
+            os.makedirs(cache_dir, exist_ok=True)
+            shutil.copy2(pdf_path, cached_pdf)
+        except OSError:
+            pass
         return pdf_path
     else:
         print(f"[tailor_resume] Tectonic compilation failed: {proc.stderr}")
