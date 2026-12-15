@@ -869,6 +869,46 @@ def _candidate_resume_data(candidate: dict) -> dict:
     }
 
 
+def _remember_descriptions(jobs: list) -> int:
+    """Save each real description the scan read into the job-description cache, so a later `prepare` does not fetch the page again."""
+    try:
+        from services.jd_cache import cache_get, cache_set
+    except Exception:
+        return 0
+    saved = 0
+    for j in jobs:
+        url, desc = j.get("url") or j.get("apply_url") or "", (j.get("description") or "").strip()
+        if not url or len(desc) < 150 or j.get("estimated", False):
+            continue
+        try:
+            if (cache_get(url) or {}).get("description"):
+                continue
+            cache_set(url, {"title": j.get("title") or "", "company": j.get("company") or "", "description": desc,
+                            "markdown": desc, "url": url})
+            saved += 1
+        except Exception:
+            continue
+    return saved
+
+
+def _hopeless_estimate(job: dict, min_ats) -> bool:
+    """True when a listing-only estimate sits so far below the ATS minimum that reading the full page cannot save it.
+    JOB_FINDER_SCAN_FETCH_MARGIN is the points of slack (default 25); a negative value turns the shortcut off."""
+    if min_ats is None or not job.get("estimated", False):
+        return False
+    try:
+        margin = int(os.getenv("JOB_FINDER_SCAN_FETCH_MARGIN", "25"))
+    except ValueError:
+        margin = 25
+    if margin < 0:
+        return False
+    est = job.get("ats_score") or job.get("score")
+    try:
+        return est is not None and 0 < int(est) < int(min_ats) - margin
+    except (TypeError, ValueError):
+        return False
+
+
 async def fetch_live_jd_and_score(job: dict, candidate: dict, timeout: float = 30.0) -> bool:
     """
     Fetch the real job description for `job` (when the listing only had a stub) and score it against
@@ -1011,7 +1051,7 @@ async def run_scan(
     top_applicant_only: Optional[bool] = None,
     headless: Optional[bool] = None,
     enrich: bool = True,
-    concurrency: int = 5,
+    concurrency: int = int(os.getenv("JOB_FINDER_SCAN_READERS", "10") or 10),
     topic: Optional[str] = None,
     level: Optional[str] = None,
     request: Optional[str] = None,
@@ -1235,6 +1275,7 @@ async def run_scan(
     ai_scored = 0
     ai_attempts = 0
     done = 0
+    skipped_fetch = 0
     enriched = len(fresh) if enrich else 0
     if enrich and fresh:
         _t_read = time.perf_counter()
@@ -1243,10 +1284,12 @@ async def run_scan(
         llm_sem = asyncio.Semaphore(3)
         async with httpx.AsyncClient(timeout=8.0, headers={"User-Agent": "Mozilla/5.0 (job-finder scan)"}) as client:
             async def _enrich(job: dict):
-                nonlocal live_scored, ai_scored, ai_attempts, done
+                nonlocal live_scored, ai_scored, ai_attempts, done, skipped_fetch
                 async with sem:
                     stub = len((job.get("description") or "").strip()) < 100 or job.get("estimated", False)
-                    if stub and not job.get("is_top_applicant"):
+                    if stub and not job.get("is_top_applicant") and _hopeless_estimate(job, min_ats):
+                        skipped_fetch += 1          # the listing estimate is far below the bar: do not fetch a page that will be dropped
+                    elif stub and not job.get("is_top_applicant"):
                         if await fetch_live_jd_and_score(job, candidate):
                             live_scored += 1
                     has_jd = len((job.get("description") or "").strip()) >= 100
@@ -1271,9 +1314,13 @@ async def run_scan(
                         job["closing_date"] = cd.isoformat()
                     done += 1
                     if done % 5 == 0 or done == len(fresh):
-                        print(f"[Scan]   ... {done}/{len(fresh)} postings read")
+                        _el = time.perf_counter() - _t_read
+                        _eta = f" (about {max(1, round(_el / done * (len(fresh) - done) / 60))} min left)" if done < len(fresh) and done >= 10 else ""
+                        print(f"[Scan]   ... {done}/{len(fresh)} postings read{_eta}")
             await asyncio.gather(*[_enrich(j) for j in fresh], return_exceptions=True)
-        print(f"[Scan] Read {len(fresh)} postings in {time.perf_counter() - _t_read:.0f}s.")
+        _remember_descriptions(fresh)          # `prepare` reads these from the cache instead of fetching each page again
+        print(f"[Scan] Read {len(fresh)} postings in {time.perf_counter() - _t_read:.0f}s."
+              + (f" Skipped {skipped_fetch} full-page fetches: the listing estimate was too far below the ATS minimum." if skipped_fetch else ""))
 
     def _score(j: dict) -> int:
         return int(j.get("ats_score") or j.get("score") or 0)

@@ -227,6 +227,31 @@ def oc_distill_html(html_str: str, base_url: str = "") -> dict:
     }
 
 
+_ATS_HOSTS = ("greenhouse.io", "lever.co", "ashbyhq.com", "bamboohr.com", "myworkdayjobs.com", "workable.com", "smartrecruiters.com")
+
+
+def _is_ats_url(url: str) -> bool:
+    """A posting on an applicant-tracking host: its page is plain, so a failed load will not succeed on a retry."""
+    return "gh_jid=" in url or any(h in url for h in _ATS_HOSTS)
+
+
+def _gh_slug_guesses(url: str) -> list:
+    """Board names to try for a company page that carries ?gh_jid=: its domain label, with and without hyphens."""
+    from urllib.parse import urlparse
+    host = (urlparse(url).hostname or "").lower()
+    parts = [p for p in host.split(".") if p]
+    if len(parts) >= 3 and parts[-2] in ("co", "com", "org", "ac", "gov"):
+        label = parts[-3]
+    elif len(parts) >= 2:
+        label = parts[-2]
+    else:
+        return []
+    out = [label]
+    if "-" in label:
+        out.append(label.replace("-", ""))
+    return out
+
+
 async def scrape_job_description(url: str, browser=None, on_log=None) -> dict:
     """
     Scrapes a job posting page from LinkedIn, Indeed, Reed, or any MNC career portal.
@@ -356,32 +381,44 @@ async def scrape_job_description(url: str, browser=None, on_log=None) -> dict:
                 m_jid = re.search(r'gh_jid=(\d+)', url)
                 if m_jid:
                     jid = m_jid.group(1)
-                    m_comp = re.search(r'https?://(?:jobs\.|careers\.)?([^.]+)\.', url)
-                    if m_comp:
-                        slug = m_comp.group(1)
+                    slugs = _gh_slug_guesses(url)
+                    slug = slugs[0] if slugs else None
 
             if slug and jid:
-                api_url = f"https://api.greenhouse.io/v1/boards/{slug}/jobs/{jid}"
+                hosted = "greenhouse.io" in url          # the board host itself: a 404 means the posting is gone
+                eu = ".eu.greenhouse.io" in url
+                hosts = (["boards-api.eu.greenhouse.io"] if eu else []) + ["boards-api.greenhouse.io", "api.greenhouse.io"]
+                candidates = [slug] if hosted or m2 else (_gh_slug_guesses(url) or [slug])
+                gone = False
                 async with httpx.AsyncClient(timeout=6.0) as client:
-                    resp = await client.get(api_url)
-                    if resp.status_code == 200:
-                        data = resp.json()
-                        raw_html = data.get("content", "")
-                        clean_text = clean_html_to_markdown(raw_html)
-                        if clean_text and len(clean_text) > 50:
-                            res = {
-                                "title": data.get("title", "Job Posting"),
-                                "company": slug.capitalize(),
-                                "description": clean_text,
-                                "markdown": clean_text,
-                                "url": url,
-                                "html": raw_html
-                            }
-                            try:
-                                cache_set(url, res)
-                            except Exception:
-                                pass
-                            return res
+                    for cand in candidates:
+                        for host in hosts:
+                            resp = await client.get(f"https://{host}/v1/boards/{cand}/jobs/{jid}")
+                            if resp.status_code == 404:
+                                gone = gone or hosted
+                                continue
+                            if resp.status_code != 200:
+                                continue
+                            data = resp.json()
+                            raw_html = data.get("content", "")
+                            clean_text = clean_html_to_markdown(raw_html)
+                            if clean_text and len(clean_text) > 50:
+                                res = {
+                                    "title": data.get("title", "Job Posting"),
+                                    "company": cand.capitalize(),
+                                    "description": clean_text,
+                                    "markdown": clean_text,
+                                    "url": url,
+                                    "html": raw_html
+                                }
+                                try:
+                                    cache_set(url, res)
+                                except Exception:
+                                    pass
+                                return res
+                if gone:
+                    log_ist(f"[Scraper] Greenhouse says this posting no longer exists: {url}")
+                    return {"title": "", "company": "", "description": "", "markdown": "", "url": url, "error": "posting not found (404)"}
         except Exception:
             pass
 
@@ -428,6 +465,9 @@ async def scrape_job_description(url: str, browser=None, on_log=None) -> dict:
                 api_url = f"https://api.lever.co/v0/postings/{comp_slug}/{jid}"
                 async with httpx.AsyncClient(timeout=6.0) as client:
                     resp = await client.get(api_url)
+                    if resp.status_code == 404:
+                        log_ist(f"[Scraper] Lever says this posting no longer exists: {url}")
+                        return {"title": "", "company": "", "description": "", "markdown": "", "url": url, "error": "posting not found (404)"}
                     if resp.status_code == 200:
                         data = resp.json()
                         title = data.get("text") or "Job Posting"
@@ -476,7 +516,11 @@ async def scrape_job_description(url: str, browser=None, on_log=None) -> dict:
                 org, jid = m.group(1), m.group(2).lower()
                 async with httpx.AsyncClient(timeout=8.0) as client:
                     resp = await client.get(f"https://api.ashbyhq.com/posting-api/job-board/{org}")
+                    if resp.status_code == 404:
+                        log_ist(f"[Scraper] Ashby has no board called {org}: {url}")
+                        return {"title": "", "company": "", "description": "", "markdown": "", "url": url, "error": "posting not found (404)"}
                     if resp.status_code == 200:
+                        _listed = False
                         for job in resp.json().get("jobs", []):
                             if str(job.get("id", "")).lower() == jid or jid in str(job.get("jobUrl", "")).lower():
                                 full_desc = (job.get("descriptionPlain") or clean_html_to_markdown(job.get("descriptionHtml") or "")).strip()
@@ -488,7 +532,11 @@ async def scrape_job_description(url: str, browser=None, on_log=None) -> dict:
                                     except Exception:
                                         pass
                                     return res
+                                _listed = True
                                 break
+                        if not _listed:
+                            log_ist(f"[Scraper] Ashby no longer lists this posting: {url}")
+                            return {"title": "", "company": "", "description": "", "markdown": "", "url": url, "error": "posting not found (404)"}
         except Exception:
             pass
 
@@ -824,11 +872,12 @@ async def scrape_job_description(url: str, browser=None, on_log=None) -> dict:
         html = ""
 
         # Execute up to 3 retry attempts
-        for attempt in range(3):
+        max_attempts = 1 if _is_ats_url(url) else 3     # an ATS page is plain: a retry rarely helps
+        for attempt in range(max_attempts):
             try:
                 # pyrefly: ignore [missing-import]
                 from services.log_queue import log_ist
-                msg_attempt = f"[Scraper] Attempt {attempt + 1}/3 to scrape: {url}"
+                msg_attempt = f"[Scraper] Attempt {attempt + 1}/{max_attempts} to scrape: {url}"
                 log_ist(msg_attempt)
                 if on_log:
                     on_log(msg_attempt)
@@ -851,7 +900,7 @@ async def scrape_job_description(url: str, browser=None, on_log=None) -> dict:
                     html, title = await asyncio.wait_for(_do_attempt(), timeout=20)
                 except asyncio.TimeoutError:
                     log_ist(f"[Scraper] Attempt {attempt + 1} timed out after 20s: {url}")
-                    if attempt == 2:
+                    if attempt >= max_attempts - 1:
                         break
                     continue
 
@@ -960,7 +1009,7 @@ async def scrape_job_description(url: str, browser=None, on_log=None) -> dict:
                 # pyrefly: ignore [missing-import]
                 from services.log_queue import log_ist
                 log_ist(f"[Scraper] Attempt {attempt + 1} failed: {attempt_err}")
-                if attempt == 2:
+                if attempt >= max_attempts - 1:
                     raise attempt_err
                 await page.wait_for_timeout(1000)
 
