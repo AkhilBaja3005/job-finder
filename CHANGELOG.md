@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.0.2
+
+### Added
+- Batched scoring, parallel apply, direct-mode filters, weekly digest, site health, CV reuse
+
+### Changed
+- Faster scan and prepare (fail fast on ATS pages, concurrent fetch, Ashby/Greenhouse fast paths)
+
 ## 2.0.1
 
 ### Added
