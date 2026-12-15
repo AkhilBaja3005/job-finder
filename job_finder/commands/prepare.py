@@ -25,21 +25,25 @@ def _ids(text: Optional[str]):
     return [int(x) for x in re.split(r"[,\s]+", text.strip()) if x] if text else None
 
 
-def fetch_descriptions(urls: List[str], timeout: float = 45.0) -> Dict[str, str]:
-    """Job description text per URL (uses the scraper's cache; blocked pages come back empty)."""
+def fetch_descriptions(urls: List[str], timeout: float = 30.0, concurrency: Optional[int] = None) -> Dict[str, str]:
+    """Job description text per URL (uses the scraper's cache; blocked pages come back empty). Fetched several at a time,
+    so one slow or blocked page does not hold up the rest."""
     from backend.services.scraper import scrape_job_description
+    limit = max(1, concurrency or int(os.getenv("JOB_FINDER_PREPARE_SCRAPERS", "6")))
 
     async def _all():
-        out = {}
-        for u in urls:
-            try:
-                res = await asyncio.wait_for(scrape_job_description(u), timeout=timeout)
-                blocked = isinstance(res, dict) and res.get("is_bot_blocked")
-                text = (res.get("description") or "").strip() if isinstance(res, dict) and not blocked else ""
-                out[u] = text if len(text) >= 100 else ""
-            except Exception:
-                out[u] = ""
-        return out
+        gate = asyncio.Semaphore(limit)
+
+        async def _one(u: str):
+            async with gate:
+                try:
+                    res = await asyncio.wait_for(scrape_job_description(u), timeout=timeout)
+                    blocked = isinstance(res, dict) and res.get("is_bot_blocked")
+                    text = (res.get("description") or "").strip() if isinstance(res, dict) and not blocked else ""
+                    return u, text if len(text) >= 100 else ""
+                except Exception:
+                    return u, ""
+        return dict(await asyncio.gather(*[_one(u) for u in dict.fromkeys(urls)]))
     return asyncio.run(_all())
 
 
@@ -51,7 +55,7 @@ def prepare_jobs(rows: List[Dict[str, Any]], scanned, approved, candidate: dict,
     from backend.services import application_pack as ap
 
     descs = {} if render_only else fetch_descriptions([r["Job URL"] for r in rows if r.get("Job URL")])
-    workers = max_workers or max(1, min(int(os.getenv("JOB_FINDER_PREPARE_WORKERS", "4")), len(rows) or 1))
+    workers = max_workers or max(1, min(int(os.getenv("JOB_FINDER_PREPARE_WORKERS", "6")), len(rows) or 1))
 
     def _build_one(r: Dict[str, Any]):
         try:

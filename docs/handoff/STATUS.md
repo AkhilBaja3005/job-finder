@@ -24,6 +24,21 @@ Last updated by: Antigravity on branch `feat/anthropic-thinking-tailor-ui-polish
   - `backend/services/browser_use_agent.py` runs `services.grounding` and attaches `"grounding": grounding_audit.summary()`.
   - Google sign-in gate (`_guarded` in `macapp/scan_panel.py`) covers all 12 new `Api` methods.
 
+## Speed backlog (found from a real 120-job run: scan 31 min, prepare about 35 min)
+- [x] Scan: score by title/keyword first, fetch full descriptions only for postings that pass (642 fetched, 465 then dropped below ATS 70%).
+- [x] Scan and prepare: fail fast after 1 browser attempt on ATS domains; fix the Greenhouse fast path for `job-boards.greenhouse.io` and `job-boards.eu.greenhouse.io` URLs.
+- [x] Scan: reuse the description text the board index and ATS APIs already returned during discovery.
+- [x] Add API fast paths for BambooHR and Workday postings, and for `gh_jid` company pages (resolve the board slug, call the Greenhouse API).
+- [ ] Search: stop LinkedIn pagination when a page adds no new jobs or returns 429; fewer query variants per round.
+- [ ] Search: skip the LLM provider/key that returned 401/403/429 for the rest of the run instead of retrying it per call.
+- [x] Search: skip Indeed up front when the Cloudflare breaker tripped in a recent run.
+- [x] Scan: run the 666-posting read with a larger worker pool; batch several postings into one LLM scoring call.
+- [ ] Prepare: reuse descriptions already saved by the scan; one LLM call per pack instead of several; cache the tailored CV per (profile, JD hash).
+- [x] Show progress in the app ("N/total, about M min left") so a long step does not look stuck.
+- [ ] Run `job-finder boards refresh` on a schedule (index was 5 days old).
+
+Not shipped (change results, need owner OK): batching several postings per LLM scoring call; tailored-CV cache by profile+JD hash; fewer query variants in the expand round; scheduled `boards refresh`. Already in main: dead-key skipping and LinkedIn 429/empty-page stop.
+
 ## Next step
 - Wait for CI checks on PR #134 (`CI Verification & Tests`, `Mac arm64`, `Mac x64`, `Windows`) to finish green, then merge PR #134.
 

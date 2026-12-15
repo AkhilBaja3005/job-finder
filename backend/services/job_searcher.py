@@ -1,4 +1,5 @@
 import os
+import time
 import json
 import urllib.parse
 import urllib.error
@@ -56,6 +57,29 @@ else:
 DISCOVERY_FETCH_CONCURRENCY = 5  # Scaled up to 5 concurrent browser tasks utilizing 3GB combined memory
 _job_search_cache = TTLCache(ttl_seconds=300)  # 5-minute TTL search cache
 _indeed_blocked_circuit_breaker = False        # Flips to True if 1 Indeed request gets Cloudflare blocked
+
+_INDEED_BLOCK_TTL = 6 * 3600     # seconds a Cloudflare block is remembered between runs
+
+
+def _indeed_block_file() -> str:
+    import tempfile
+    return os.path.join(os.getenv("JOB_FINDER_ROOT") or tempfile.gettempdir(), ".indeed_blocked")
+
+
+def _indeed_recently_blocked() -> bool:
+    """Indeed answered with a Cloudflare challenge in the last few hours: skip it without spending a browser on the probe."""
+    try:
+        return time.time() - os.path.getmtime(_indeed_block_file()) < _INDEED_BLOCK_TTL
+    except OSError:
+        return False
+
+
+def _remember_indeed_block() -> None:
+    try:
+        with open(_indeed_block_file(), "w") as f:
+            f.write(str(int(time.time())))
+    except OSError:
+        pass
 
 # ─── Pydantic Schemas for Search ──────────────────────────────────────────
 
@@ -1088,7 +1112,10 @@ _indeed_probed = False   # True once one search finished without being blocked
 async def search_indeed_jobs(keyword: str, location: str = "Remote", timeframe: str = "48h") -> List[JobSearchResult]:
     """Indeed search. The first search runs alone: when Cloudflare blocks it, the other query streams (a scan starts a
     dozen at once) skip Indeed instead of each running into the same block."""
-    global _indeed_probed
+    global _indeed_probed, _indeed_blocked_circuit_breaker
+    if not _indeed_blocked_circuit_breaker and not _indeed_probed and _indeed_recently_blocked():
+        _indeed_blocked_circuit_breaker = True
+        log_ist("[Job Searcher] Indeed blocked this run's earlier scan (Cloudflare). Skipping it for a few hours.")
     if _indeed_blocked_circuit_breaker:
         log_ist("[Job Searcher] Indeed circuit breaker ACTIVE (Cloudflare block detected previously). Skipping Indeed scraping.")
         return []
@@ -1241,6 +1268,7 @@ async def _search_indeed_jobs(keyword: str, location: str = "Remote", timeframe:
 
         if not cards and (status == 403 or "blocked" in page_title.lower() or "just a moment" in page_title.lower()):
             _indeed_blocked_circuit_breaker = True
+            _remember_indeed_block()
             log_ist(f"[Job Searcher] Indeed Cloudflare Challenge triggered (status={status}, title={page_title!r}). Flipping circuit breaker ON to skip remaining Indeed calls. LinkedIn & Reed search remain 100% operational.")
             return results
 

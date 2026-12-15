@@ -83,3 +83,49 @@ def test_scan_direct_without_auto_apply_keeps_guardrails(monkeypatch):
     assert called["auto_submit_override"] is None
     assert called["timeframe_override"] == "24h"
     assert "JOB_FINDER_DISABLE_GUARDRAILS" not in os.environ
+
+
+def test_fetch_descriptions_runs_concurrently_and_survives_failures(monkeypatch):
+    import asyncio
+    import time
+    from job_finder.commands import prepare as prepare_cmd
+    from backend.services import scraper
+
+    async def fake(url):
+        await asyncio.sleep(0.2)
+        if "bad" in url:
+            raise RuntimeError("blocked")
+        return {"description": "x" * 120}
+
+    monkeypatch.setattr(scraper, "scrape_job_description", fake)
+    urls = [f"http://a/{i}" for i in range(6)] + ["http://bad/1", "http://a/0"]
+    start = time.time()
+    out = prepare_cmd.fetch_descriptions(urls, concurrency=8)
+    assert time.time() - start < 0.8                      # 7 pages at 0.2s each: sequential would take 1.4s
+    assert out["http://bad/1"] == "" and len(out["http://a/3"]) == 120 and len(out) == 7
+
+
+def test_ashby_posting_is_read_from_the_public_api(monkeypatch):
+    import asyncio
+    import httpx
+    from backend.services import scraper
+    jid = "1aec9bbb-74d2-4353-9be3-207f15ec6a4b"
+
+    class Resp:
+        status_code = 200
+        def json(self):
+            return {"jobs": [{"id": jid, "title": "ML Intern", "descriptionPlain": "Build models. " * 10}]}
+
+    class Client:
+        def __init__(self, *a, **k): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *a): return False
+        async def get(self, url):
+            assert url == "https://api.ashbyhq.com/posting-api/job-board/PrimeIntellect"
+            return Resp()
+
+    monkeypatch.setattr(httpx, "AsyncClient", Client)
+    monkeypatch.setattr("services.jd_cache.cache_get", lambda u: None, raising=False)
+    monkeypatch.setattr("services.jd_cache.cache_set", lambda u, r: None, raising=False)
+    res = asyncio.run(scraper.scrape_job_description(f"https://jobs.ashbyhq.com/PrimeIntellect/{jid}"))
+    assert res["title"] == "ML Intern" and "Build models" in res["description"]
